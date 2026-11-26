@@ -19,8 +19,7 @@ the source of truth for *how we work*.
 - They explicitly asked for **teaching**: for each task there is a from-scratch
   learning guide in `docs/learn/`. Keep writing these.
 - **Do not do outward-facing or irreversible things without asking.** Specifically:
-  never `git push` or create a GitHub remote unless they ask; the repo is local-only
-  on purpose. Commit only when they say to.
+  never `git push` or change the GitHub remote unless they ask. Commit only when they say to.
 - Recommend, don't overwhelm: give a recommendation with a short "why," not an
   exhaustive survey.
 
@@ -51,23 +50,26 @@ the source of truth for *how we work*.
   hole — rejecting over-cap fills and emitting seam-6's `reject` record (D43). A **validation suite**
   (`tests/test_validation.py`, D44) checks the engine against independently computable ground truth:
   buy-and-hold vs pandas on all six symbols (match to machine precision) plus hand-derived analytic
-  anchors. A `BuyAndHold` benchmark strategy was added (not yet CLI-wired).
+  anchors. A `BuyAndHold` benchmark strategy was added and is now registered as `buy_and_hold`
+  (it requires an explicit `target_frac`, D48). **Task 10 Part 3 (README) is done** and committed.
+- **Web UI, in progress on branch `frontend`** (spec: `docs/WEB_UI_PROMPT.md`). Phase 2 done: the
+  run path imports no typer/pyarrow (`runner/build.py`, D45), `MemoryRecorder` +
+  `metrics_from_frames` (D46), `record_hash` (D47) and `ProbedStrategy` (`runner/probe.py`). The
+  24-run README grid is bit-identical before and after the refactor.
 - **Scheduled work (don't lose it):** **Task 11 option B** — store *calendar dates* (not raw ns) in
   `RunConfig` so a boundary is convention-stable. D42's guard *detects* the reproducibility break; B
   *cures* it. **Trigger: the next time `RunConfig` is modified, or when intraday bar-splitting lands,
   whichever comes first.** It's a seam-7 change (flag it). See D42 + PROGRESS "Deferred / scheduled".
-- **Next:** **Task 10 Part 3** — the README write-up (what it is, mermaid diagram, nine seams
-  one-liners, how to run, results framed around transaction-cost sensitivity). It was intentionally
-  reordered to after Tasks 11–12 so it reflects what those add (both now done). Confirmed README
-  material is being staged in `docs/README_NOTES.md` as work lands. Then the end-of-week "interview
-  me" prompt.
-- **Git:** local repo, no remote. Committed through **Task 11** (two commits: a `.gitignore`
-  anchoring fix that first tracked the previously-ignored `tessera/data/` package, then Task 11).
-  **Task 12 is not yet committed** (commit only when asked). Raw source CSVs live in `Stooq_csv/`
-  (gitignored, like `data/`); the six installed series in `data/` are also gitignored.
-- **Total tests passing:** 67 (Task 12 added 3; the validation suite `test_validation.py` added 3:
-  buy-and-hold vs pandas on the six symbols, constant-return compounding, and an exact round trip).
-  ruff + mypy-strict clean.
+- **Next:** Web UI Phase 3, in the build order in `docs/WEB_UI_PROMPT.md` ((a)–(d), then stop
+  for approval). Then the end-of-week "interview me" prompt.
+- **Git:** remote `origin` → `https://github.com/Ekagraj/tessera.git`; its `main` is at `607852b`.
+  Everything through Task 12, the validation suite and the README is committed on `main`. Web UI
+  work is on the local branch `frontend` (not pushed). Push only when the user asks. Raw source CSVs
+  live in `Stooq_csv/` (gitignored, like `data/`); the six installed series in `data/` are also
+  gitignored.
+- **Total tests passing:** 77 (`test_browser_ready.py` added 10 for the web UI's browser path).
+  ruff check + mypy-strict clean. `ruff format --check` flags two files untouched by recent work
+  (`data/sources/csv_bars.py`, `portfolio/accounting.py`); cause not checked, left as is.
 
 ---
 
@@ -155,8 +157,8 @@ This is the loop this session has followed. Reproduce it exactly.
 
 ## Commit conventions
 
-- Commit **only when the user asks**. The repo is local; there is no remote and we do
-  not add one without being asked.
+- Commit **only when the user asks**. The repo has a GitHub remote (`origin`); never push,
+  open PRs or change the remote unless the user asks.
 - Git identity is already configured (`Ekagra <ekagraj2003@gmail.com>`).
 - One logical commit per task is fine (Task 0 and Task 1 were split into two initial
   commits because the first commit necessarily included the scaffold).

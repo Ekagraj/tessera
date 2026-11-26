@@ -56,18 +56,22 @@ Legend: ✅ done · 🔨 in progress · ⬜ not started
 | 7 | Recorder, config, manifest (`runner/`) | ✅ | RunConfig, Parquet/Null/Multi recorders, manifest write + verify. 41 tests pass. |
 | 8 | Example strategies + CLI (`strategy/`, `runner/cli.py`) | ✅ | MA-crossover + reversal, CSV loader, `tessera run`/`verify`. Runs end-to-end. 45 tests pass. |
 | 9 | Metrics + tearsheet (`metrics/`) | ✅ | Returns/drawdown/Sharpe/turnover from a run dir; 4-panel tearsheet; `tessera report`. 51 tests pass. |
-| 10 | Data, run it, write it up | 🔨 | **Parts 1–2 done**: six real adjusted tickers (2005–2026) validated + all gates pass; both strategies run across all six at 0/5 bps via the CLI; fixed-share→fixed-fractional sizing bug found and fixed. **Part 3 (README) deferred to after Tasks 11–12.** |
+| 10 | Data, run it, write it up | ✅ | **Parts 1–2**: six real adjusted tickers (2005–2026) validated + all gates pass; both strategies run across all six at 0/5 bps via the CLI; fixed-share→fixed-fractional sizing bug found and fixed. **Part 3**: README written after Tasks 11–12, from the canonical 24-run grid. |
 | 11 | Fix the D32 midnight-bar leak (`data/`, `runner/`) | ✅ | Bars stamped at the 16:00 ET session close (UTC), not midnight — closes the latent future-leak when a daily source is merged with intraday. DST-correct (21:00 UTC winter / 20:00 summer); behavior-preserving on the single-source grid. Manifest now versions the timestamp convention so `verify` raises a loud `ConventionMismatch` instead of silently reproducing a different run (D42); option B, storing dates in `RunConfig`, scheduled. 61 tests pass. |
 | 12 | Margin / leverage check (`portfolio/`, `core/`) | ✅ | Closes D35 (the only real return-inflation vector): the engine rejects a fill that would push gross exposure above `max_leverage × equity` (default 1×), dropping the order and emitting seam-6's `reject` record. Covers shorts; de-risking always allowed. Pure predicate `accounting.admits_fill`. Zero rejections + identical metrics on the grid. 63 tests pass. |
 
-**Right now:** Tasks 0–9 complete and committed (through the audit). Task 10 **Parts 1–2
-done**: real adjusted daily bars for AAPL/MSFT/JPM/XOM/KO/NVDA (2005–2026) are installed in
+**Right now:** Tasks 0–12, the validation suite and the README are complete and committed on
+`main` (pushed to `origin`, at `607852b`). The **web UI** is in progress on branch `frontend`
+(spec `docs/WEB_UI_PROMPT.md`): Phase 2 (browser-ready run path) is done, with 77 tests green
+and the 24-run grid bit-identical before and after the refactor (D45–D48). Phase 3 (the UI) is next.
+
+**Task 10 (done).** Parts 1–2: real adjusted daily bars for AAPL/MSFT/JPM/XOM/KO/NVDA (2005–2026) are installed in
 `data/` and pass every validation + corporate-action gate; both example strategies run across
 all six symbols at 0 and 5 bps through the real `tessera run`/`report` CLI. A position-sizing
 bug surfaced by the real prices — fixed **100-share** sizing made results a function of price
 level, not strategy — was fixed to **fixed-fractional notional** (`qty = target_frac ×
-initial_cash / close`). **Part 3 (the README) is deferred until after Tasks 11–12** so it can
-reflect what those add. 58 tests green; ruff + mypy-strict clean.
+initial_cash / close`). Part 3 (the README) was written after Tasks 11–12 so it reflects
+what those add. 58 tests green at the end of Part 2; ruff + mypy-strict clean.
 
 **Task 11 (done):** the D32 midnight-bar leak is closed — daily bars are now stamped at their
 **16:00 ET session close** (converted to UTC, DST-correct) instead of UTC midnight, so a daily
@@ -157,13 +161,16 @@ As tasks land, entries move from stub → a real description of behavior.
 |------|------|--------|
 | `config.py` | `RunConfig` (frozen, seam-7 fields) + `to_dict`/`from_dict` for the manifest. | **done** |
 | `manifest.py` | `write_manifest`/`read_manifest` (config, git commit, data hash, versions, seed, **timestamp convention**, **per-kind `record_counts`**, timings) and `verify(run_dir, run_fn)` re-running the config and comparing parquet content. `verify` raises **`ConventionMismatch`** when a run's stored timestamp convention differs from the current code's, rather than silently reproducing a different run (D42). `record_counts` states the reject count affirmatively (D43). | **done** |
-| `recorder.py` | `ParquetRecorder` (buffer by kind → fills/orders/portfolio/**reject**.parquet; `record_counts()` for affirmative provenance), `NullRecorder`, `MultiRecorder`. (Protocol lives in `core/engine.py`.) | **done** |
-| `cli.py` | `tessera run` (RunConfig → run → parquet + manifest), `tessera verify`, and `tessera report` (metrics line + tearsheet PNG). `run_from_config` is the shared reproducible core. `_make_strategy` **injects `config.initial_cash`** into strategies that accept it, so fractional-notional sizing scales with the account. | **done** |
+| `recorder.py` | `ParquetRecorder` (buffer by kind → fills/orders/portfolio/**reject**.parquet; `record_counts()` for affirmative provenance), `NullRecorder`, `MultiRecorder`, and **`MemoryRecorder`** (records by kind in emission order, for the browser and `record_hash`, D46). (Protocol lives in `core/engine.py`.) | **done** |
+| `build.py` | The strategy registry (`buy_and_hold`, `ma_crossover`, `reversal`), `make_strategy` and `run_from_config`, the shared reproducible core. Imports no typer/pyarrow so the browser can use it (D45). `make_strategy` **injects `config.initial_cash`** into strategies that accept it, and requires `buy_and_hold` to get an explicit `target_frac` (D48). | **done** |
+| `cli.py` | `tessera run` (RunConfig → run → parquet + manifest), `tessera verify`, and `tessera report` (metrics line + tearsheet PNG). Re-exports `run_from_config` from `build.py`. | **done** |
+| `record_hash.py` | `record_hash`: SHA-256 of a canonical serialization of a run's emitted records (floats as `float.hex()`). New with the web UI; not a manifest field (D47). | **done** |
+| `probe.py` | `ProbedStrategy`: wraps a strategy and snapshots the ctx, copied strategy state and returned orders after each event, outside the record stream. Used by the UI's "strategy state at t" panel. | **done** |
 
 ### `tessera/metrics/` — offline analysis
 | File | Owns | Status |
 |------|------|--------|
-| `returns.py` | Reads `portfolio.parquet`/`fills.parquet`; `compute_metrics` (total/annualized return, vol, Sharpe, max drawdown, turnover, hit rate, win/loss) + `equity_curve`/`drawdown_series`/`rolling_sharpe`. Offline, never the engine. | **done** |
+| `returns.py` | `compute_metrics` (reads `portfolio.parquet`/`fills.parquet`) wraps `metrics_from_frames` (in-memory frames, the browser path): total/annualized return, vol, Sharpe, max drawdown, turnover, hit rate, win/loss. Plus `equity_curve`/`drawdown_series`/`rolling_sharpe` and `accounting_residual` (realized + unrealized − (equity − initial cash), per timestamp). Offline, never the engine. | **done** |
 | `tearsheet.py` | `render(run_dir)`: a 4-panel PNG (equity, underwater drawdown, rolling 60-period Sharpe, return histogram). Headless Agg backend. | **done** |
 
 ### `tests/` — the three load-bearing invariants
@@ -180,6 +187,7 @@ As tasks land, entries move from stub → a real description of behavior.
 | `test_events_clock.py` | Clock moves forward only (backward raises); identical-ts events order deterministically; events are frozen + slotted. **8 tests.** | **done** |
 | `test_queue.py` | Three sources merge in order; identical ts break by source priority; out-of-order source raises; merge is lazy over infinite sources. **5 tests.** | **done** |
 | `test_fills.py` | Next-open fill (not current close), latency delays fill, symbol matching, bps cost, non-bar events don't fill, one-shot limit crossing. **6 tests.** | **done** |
+| `test_browser_ready.py` | The web UI's browser path: `buy_and_hold` registered and requires `target_frac`; the CLI rejects a bad strategy before making a run dir; in-memory metrics bit-equal the parquet path; accounting residual is tiny on a real run; `record_hash` matches a written-out canonical serialization and separates int from float; the probe leaves the record hash unchanged and its snapshots are copies; a full backtest + metrics runs in a subprocess with `typer` and `pyarrow` blocked. **10 tests.** | **done** |
 | `test_validation.py` | The engine vs **independently computable ground truth** (D44): buy-and-hold on all six real symbols reproduces pandas total/annualized return, vol, and max drawdown to machine precision, with the only residual being the next-open entry (asserted == the first overnight gap); plus analytic anchors — constant-return equity `= initial×(1+r)^k` and an integer-exact round-trip PnL. **3 tests.** | **done** |
 
 ### Project root & docs
@@ -364,3 +372,9 @@ As tasks land, entries move from stub → a real description of behavior.
   old-100-share figures in `task10` (vol 0.48–3.75%, 9.1× spread, 12% pre-2015, −0.34%) describe
   superseded code and would need a pre-fix checkout to re-verify. The one prior fabrication (Task-9
   `vol 22.1%`) was already caught/fixed in the audit and the fix is itself internally consistent.
+- **Web UI Phase 2 — browser-ready run path (branch `frontend`).** Split `runner/build.py` out of
+  `cli.py` (no typer/pyarrow import; D45); added `MemoryRecorder`, `metrics_from_frames` and
+  `accounting_residual` (D46), `record_hash` (D47) and `ProbedStrategy`; registered `buy_and_hold`
+  with a required `target_frac` (D48). Guard: the 24-run README grid was run before and after, and
+  payloads, parquet content and all 12 `compute_metrics` values were bit-identical on every run
+  (0 rejects). 77 tests green; ruff check + mypy-strict clean.
