@@ -155,6 +155,7 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         "n_snapshots": len(_last_probe.snapshots) if probe and _last_probe else 0,
         "warmup_bars": warmup_bars(config.strategy, config.params),
         "first_order_bar": bar_of[orders[0]["ts"]] if orders else None,
+        "first_order_ts": str(orders[0]["ts"]) if orders else None,
         "periods": periods(
             portfolio, fills, bars, ui["start"], split["is_end"], split["oos_start"], ui["end"]
         ),
@@ -220,19 +221,29 @@ def snapshot_json(i: int) -> str:
     )
 
 
-def periods_json(ui_json: str, portfolio_json: str, fills_json: str, split_json: str) -> str:
-    """Re-split an already-run run at new boundary dates (no re-run needed)."""
-    import pandas as pd
-
-    portfolio = pd.DataFrame(json.loads(portfolio_json))
-    portfolio["ts"] = portfolio["ts"].map(int)
-    fills = pd.DataFrame(json.loads(fills_json))
-    if len(fills):
-        fills["ts"] = fills["ts"].map(int)
-    s = json.loads(split_json)
-    bars = marks(to_config(json.loads(ui_json)))
+def periods_run_json(ui_json: str, split_json: str) -> str:
+    """In/out-of-sample metrics at a custom split: re-runs the config (deterministic, and
+    parity-checked against the native export) and returns only the periods, so the caller never
+    needs to download the full records."""
+    ui, s = json.loads(ui_json), json.loads(split_json)
+    config = to_config(ui)
+    mem = MemoryRecorder()
+    run_from_config(config, mem)
+    bars = marks(config)
     split = (s["start"], s["is_end"], s["oos_start"], s["end"])
-    return _dumps(periods(portfolio, fills, bars, *split))
+    return _dumps(periods(mem.frame("portfolio"), mem.frame("fill"), bars, *split))
+
+
+def equity_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """The compact series Compare draws: epoch seconds and equity rounded to cents.
+
+    Display only: every metric is computed from the exact records, never from this series.
+    """
+    pf = result["records"]["portfolio"]
+    return {
+        "t": [int(ts) // 1_000_000_000 for ts in pf["ts"]],
+        "e": [None if e is None else round(e, 2) for e in pf["equity"]],
+    }
 
 
 def accounting_json(portfolio_json: str, initial_cash: float) -> str:

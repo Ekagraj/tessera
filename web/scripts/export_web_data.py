@@ -2,8 +2,10 @@
 
 Run from the repo root: `python3 web/scripts/export_web_data.py`. It writes (all generated,
 gitignored):
-  web/public/data/index.json       one entry per run: config, record hash, counts, metrics
-  web/public/data/runs/<id>.json   that run's columnar records
+  web/public/data/index.json        one entry per run: config, record hash, counts, metrics,
+                                    in/out-of-sample periods, warm-up and first order
+  web/public/data/equity/<id>.json  compact equity series for Compare's chart (cents, display only)
+  web/public/data/runs/<id>.json    that run's full columnar records (Run detail and replay only)
   web/public/data/csv/<SYM>.csv    the input bars, for in-browser re-runs
   web/public/py/bundle.zip         tessera/ + web/py + the reference harness, for Pyodide
 
@@ -17,7 +19,6 @@ paint comes from these files, i.e. from real program output.
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 import zipfile
@@ -78,6 +79,7 @@ def main() -> None:
     data = WEB / "public" / "data"
     shutil.rmtree(data, ignore_errors=True)
     (data / "runs").mkdir(parents=True)
+    (data / "equity").mkdir()
     (data / "csv").mkdir()
     webapi.DATA_DIR = str(ROOT / "data")
 
@@ -86,12 +88,15 @@ def main() -> None:
         result = webapi.run(ui)
         rid = run_id(ui)
         (data / "runs" / f"{rid}.json").write_text(webapi._dumps(result))
+        (data / "equity" / f"{rid}.json").write_text(webapi._dumps(webapi.equity_summary(result)))
         keys = ("config", "record_hash", "record_counts", "metrics", "periods", "warmup_bars")
-        index.append({k: result[k] for k in (*keys, "first_order_bar")} | {"id": rid})
+        index.append(
+            {k: result[k] for k in (*keys, "first_order_bar", "first_order_ts")} | {"id": rid}
+        )
         first = result["first_order_bar"]
         assert first is None or first >= result["warmup_bars"], (rid, first)
         print(f"{rid:32s} {result['record_hash'][:12]} rejects={result['record_counts']['reject']}")
-    (data / "index.json").write_text(json.dumps(index, indent=1))
+    (data / "index.json").write_text(webapi._dumps(index))
 
     for symbol in SYMBOLS:
         shutil.copy(ROOT / "data" / f"{symbol}.csv", data / "csv" / f"{symbol}.csv")

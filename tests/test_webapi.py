@@ -77,7 +77,7 @@ def test_run_carries_default_split_and_first_order() -> None:
 
 
 @pytest.mark.skipif(not (ROOT / "data" / "AAPL.csv").exists(), reason="data/ not installed")
-def test_periods_json_resplits_an_existing_run() -> None:
+def test_periods_run_json_matches_the_run_and_summary_is_display_only() -> None:
     import json
 
     webapi.DATA_DIR = str(ROOT / "data")
@@ -97,12 +97,12 @@ def test_periods_json_resplits_an_existing_run() -> None:
         "oos_start": "2015-01-02",
         "end": "2024-12-31",
     }
-    again = json.loads(
-        webapi.periods_json(
-            json.dumps(ui),
-            json.dumps(r["records"]["portfolio"]),
-            json.dumps(r["records"]["fill"]),
-            json.dumps(split),
-        )
-    )
+    again = json.loads(webapi.periods_run_json(json.dumps(ui), json.dumps(split)))
     assert again["is"] == r["periods"]["is"] and again["oos"] == r["periods"]["oos"]
+    eq = webapi.equity_summary(r)
+    assert len(eq["t"]) == len(eq["e"]) == len(r["records"]["portfolio"]["ts"])
+    assert (
+        max(abs(a - b) for a, b in zip(eq["e"], r["records"]["portfolio"]["equity"], strict=True))
+        <= 0.005
+    )
+    assert r["first_order_ts"] == str(r["records"]["order"]["ts"][0])
