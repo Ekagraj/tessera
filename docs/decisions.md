@@ -646,3 +646,43 @@ in `strategy/examples/` as a reusable benchmark but is **not** wired into the CL
 sub-1x default or the cap caveat) — a small follow-up if the README wants a buy-and-hold row.
 Revisit by adding more analytic anchors (a known-Sharpe series, a scripted drawdown) as the engine
 grows; these are the tests that back the project's core claim, so they must never be weakened to pass.
+
+### D45. Split `runner/build.py` out of `cli.py` so the run path imports no typer or pyarrow
+Decided: the strategy registry, `make_strategy` and `run_from_config` moved from `cli.py` to a new
+`runner/build.py`; `cli.py` re-exports `run_from_config`, so existing callers are unchanged. The
+browser (Pyodide) has no typer, and pyarrow there is unreliable. Alternatives were making the
+`pyarrow` import in `manifest.py` lazy (the browser never needs the manifest once the run path is
+separate, so it was left alone), or installing typer in the browser (a dependency for no reason).
+A test blocks both modules in a subprocess (`sys.modules[...] = None`) and runs a full backtest plus
+metrics. Guard: the 24-run README grid was run before and after the split, and payloads, parquet and
+all 12 `compute_metrics` values were bit-identical. Revisit if the browser ever needs manifests.
+
+### D46. `MemoryRecorder` and `metrics_from_frames` for runs with no filesystem parquet
+Decided: a `MemoryRecorder` keeps payload copies by kind in emission order, and `compute_metrics`
+became a thin wrapper over `metrics_from_frames(portfolio, fills)`. The browser computes metrics from
+memory; disk runs are unaffected. Alternative: writing parquet to Pyodide's virtual filesystem,
+which still needs pyarrow. A test asserts the in-memory metrics equal the parquet path's bit for bit.
+`accounting_residual(portfolio, initial_cash)` was added alongside for the UI's accounting check.
+Revisit if record volume makes holding a run in memory too costly (intraday data).
+
+### D47. `record_hash`: a SHA-256 of a run's emitted records (new; not a manifest field)
+Decided: `runner/record_hash.py` hashes a canonical serialization of the records **as emitted**:
+kinds sorted (fill, order, portfolio, reject always present), a `#kind` header line, one JSON line
+per record with sorted keys and compact separators, floats as `float.hex()`, and anything other
+than None/bool/int/float/str rejected. Why: the manifest has `data_hash` (inputs) and `git_commit`
+but nothing about outputs, and the UI needs one exact fingerprint to compare replay vs stored and
+Pyodide vs native. Alternatives: hashing parquet bytes (depends on pyarrow version and metadata) or
+the `repr` of floats (exact, but `float.hex` is unambiguous). Ints and floats hash differently, and
+the engine emits both for `unrealized_pnl` (int 0 when flat), identically on both sides. It is
+deliberately not added to `manifest.json` in this task. Revisit by adding it to the manifest, which
+would make `verify` a hash compare.
+
+### D48. Register `buy_and_hold` in the CLI, but require an explicit `target_frac`
+Decided: `buy_and_hold` is in the strategy registry, and `make_strategy` raises if `target_frac` is
+not given. The class default of 1.0 sizes at the prior close and fills at the next open, so a gap-up
+first fill exceeds the 1x cap and is rejected (D43/D44). Forcing every caller to state its exposure
+keeps that from happening silently. The UI uses 0.10 (same exposure as the strategies) by default
+and 0.95 as a "cap headroom" option. 0.95 can still be rejected if the first open is more than
+`1/0.95 - 1` (about 5.3% at zero cost) above the prior close, so the UI must always show the reject
+count. Alternative: changing the class default, rejected because validation (D44) relies on 1.0
+with the cap relaxed. Revisit if a strategy with its own sizing default needs the same guard.
