@@ -20,3 +20,6 @@ venv/
 
 # OS / editor
 .DS_Store
+
+# Third-party UI reference screenshots: local only, never published
+/ImagesUI/
