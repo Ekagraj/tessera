@@ -162,3 +162,9 @@ table.metrics th { vertical-align: bottom; }
 
 td.num { white-space: nowrap; }
 .note.pad { margin: 8px 12px 12px; max-width: 90ch; }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
+.toggle input { accent-color: var(--strat); }
+.sortbtn { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; }
+.spark-cell { width: 110px; height: 20px; display: block; margin-left: auto; }
+.h1 .tag { vertical-align: middle; margin-left: 8px; font-size: 11px; }

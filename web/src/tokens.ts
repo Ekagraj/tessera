@@ -12,6 +12,9 @@ export const T = {
   naive: "#A78BFA",
   gain: "#3FB68B",
   loss: "#E5484D",
+  // Extra line colours for the Compare view only.
+  cyan: "#5AB8E6",
+  pale: "#C9D1DC",
 } as const;
 
 /** Max alpha for gain/loss tints behind text (contrast-checked in test/contrast.test.ts). */

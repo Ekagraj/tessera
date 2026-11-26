@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Caught } from "./Caught";
+import { Compare } from "./Compare";
 import {
   benchConfig, DEFAULTS, exportedId, fetchJson, STRATEGY_PARAMS, strategyFrac, SYMBOLS,
   type IndexEntry, type RunResult, type UiConfig,
@@ -21,8 +22,8 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 import "./styles.css";
 import { applyTokens } from "./tokens";
 
-type Route = "run" | "lab" | "caught";
-const route = (): Route => (["run", "lab", "caught"].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Route) : "run");
+type Route = "run" | "compare" | "lab" | "caught";
+const route = (): Route => (["run", "compare", "lab", "caught"].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Route) : "run");
 
 function App() {
   const [page, setPage] = useState<Route>(route());
@@ -80,7 +81,7 @@ function App() {
       <header class="top">
         <div class="brand"><span class="glyph" aria-hidden="true"><i /><i /><i /><i /></span>tessera</div>
         <nav class="pages" aria-label="Pages">
-          {([["run", "Run"], ["lab", "Lookahead Lab"], ["caught", "What we caught"]] as const).map(([r, l]) => (
+          {([["run", "Run"], ["compare", "Compare"], ["lab", "Lookahead Lab"], ["caught", "What we caught"]] as const).map(([r, l]) => (
             <a href={`#${r}`} aria-current={page === r ? "page" : undefined}>{l}</a>
           ))}
         </nav>
@@ -90,11 +91,12 @@ function App() {
           {py.state === "ready" ? `Python ready${py.bootMs ? ` · ${(py.bootMs / 1000).toFixed(1)}s` : ""}` : py.state === "error" ? "Python failed" : `⧗ ${py.text}`}
         </span>
       </header>
-      <div class={`shell ${page === "run" ? "" : page === "lab" ? "norail" : "solo"}`}>
+      <div class={`shell ${page === "run" ? "" : page === "lab" || page === "compare" ? "norail" : "solo"}`}>
         {page !== "caught" && <ConfigPanel config={config} setConfig={setConfig} benchOpt={benchOpt} setBenchOpt={setBenchOpt} />}
         <main>
           {page === "caught" && <Caught />}
           {page === "lab" && <Lab config={config} />}
+          {page === "compare" && <Compare config={config} index={index} />}
           {page === "run" && (
             <>
               {status === "custom" ? (

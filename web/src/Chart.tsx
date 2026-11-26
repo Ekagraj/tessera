@@ -15,6 +15,7 @@ export interface ChartProps {
   playhead?: number | null; // x value (epoch seconds)
   syncKey?: string;
   label: string;
+  edgeLabels?: (v: number) => string; // Koyfin-style value tags at each series' last point
 }
 
 export function Chart(p: ChartProps) {
@@ -32,10 +33,41 @@ export function Chart(p: ChartProps) {
       legend: { show: false },
       cursor: { sync: p.syncKey ? { key: p.syncKey } : undefined, points: { size: 6 } },
       scales: { x: { time: true }, y: p.log ? { distr: 3 } : {} },
+      padding: p.edgeLabels ? [8, 96, 0, 0] : undefined,
       axes: [axis, { ...axis, size: 64, values: (_u, vals) => vals.map((v) => (p.yFormat ? p.yFormat(v) : String(v))) }],
       series: [{}, ...p.series],
       hooks: {
         draw: [
+          (u) => {
+            if (!p.edgeLabels) return;
+            const ctx = u.ctx;
+            const tags: { y: number; text: string; color: string }[] = [];
+            u.series.forEach((s, i) => {
+              if (i === 0 || !s.show) return;
+              const ys = u.data[i] as (number | null)[];
+              let k = ys.length - 1;
+              while (k >= 0 && (ys[k] == null || Number.isNaN(ys[k]))) k--;
+              if (k < 0) return;
+              // uPlot normalises stroke into a function; use the colour we were given.
+              tags.push({ y: u.valToPos(ys[k]!, "y", true), text: p.edgeLabels!(ys[k]!), color: String(p.series[i - 1].stroke) });
+            });
+            tags.sort((a, b) => a.y - b.y);
+            const h = 16 * devicePixelRatio;
+            for (let i = 1; i < tags.length; i++) tags[i].y = Math.max(tags[i].y, tags[i - 1].y + h); // no overlap
+            ctx.save();
+            ctx.font = `${11 * devicePixelRatio}px "JetBrains Mono", ui-monospace, monospace`;
+            ctx.textBaseline = "middle";
+            ctx.textAlign = "left";
+            const x = u.bbox.left + u.bbox.width + 4 * devicePixelRatio;
+            for (const t of tags) {
+              const w = ctx.measureText(t.text).width + 8 * devicePixelRatio;
+              ctx.fillStyle = t.color;
+              ctx.fillRect(x, t.y - h / 2 + 1, w, h - 2);
+              ctx.fillStyle = T.bg;
+              ctx.fillText(t.text, x + 4 * devicePixelRatio, t.y);
+            }
+            ctx.restore();
+          },
           (u) => {
             const x = playhead.current;
             if (x == null) return;

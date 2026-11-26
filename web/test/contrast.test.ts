@@ -15,7 +15,7 @@ describe("WCAG contrast of the design tokens", () => {
     expect(ratio(rgb(T[k]), rgb(T.panel))).toBeGreaterThanOrEqual(4.5);
     expect(ratio(rgb(T[k]), rgb(T.bg))).toBeGreaterThanOrEqual(4.5);
   });
-  it.each(["strat", "bench", "naive", "gain", "loss"] as const)("%s chart line >= 3:1 on panel", (k) => {
+  it.each(["strat", "bench", "naive", "gain", "loss", "cyan", "pale"] as const)("%s chart line >= 3:1 on panel", (k) => {
     expect(ratio(rgb(T[k]), rgb(T.panel))).toBeGreaterThanOrEqual(3);
   });
   it("primary text stays >= 4.5:1 on every gain/loss tint up to the max alpha", () => {
