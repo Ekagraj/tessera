@@ -686,3 +686,17 @@ and 0.95 as a "cap headroom" option. 0.95 can still be rejected if the first ope
 `1/0.95 - 1` (about 5.3% at zero cost) above the prior close, so the UI must always show the reject
 count. Alternative: changing the class default, rejected because validation (D44) relies on 1.0
 with the cap relaxed. Revisit if a strategy with its own sizing default needs the same guard.
+
+### D49. Three added example strategies, with defaults fixed a priori (never tuned on this data)
+Decided: add `ts_momentum`, `rsi_reversion` and `vol_target` as new files in
+`strategy/examples/`. Like the existing strategies, each sizes to a fixed fraction (`target_frac`
+0.10) of initial cash and keeps its own rolling state. Defaults and where they come from:
+`ts_momentum` `lookback=252` is the 12-month horizon of Moskowitz, Ooi & Pedersen (2012), long/flat
+by default with a `long_short` option for the classic version. `rsi_reversion` `period=14` and
+`entry=30` are Wilder's (1978) published values, and `exit=50` (RSI back to its midpoint) is the
+conventional mean-reversion exit. `vol_target` `window=20` is about one trading month and
+`target_vol=0.15` is a conventional equity-like level, applied to the 10% sleeve, so about 1.5% of
+the account at most. Why fixed: the UI shows in-sample vs out-of-sample results, and any default
+chosen after looking at these six symbols would contaminate that comparison. Alternatives: a
+parameter search (rejected for that reason), or more strategies (deferred). Revisit only with new
+data that was never used to look at results.
