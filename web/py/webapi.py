@@ -1,0 +1,181 @@
+"""Owns the web UI's Python entry points: run a config, hash and shape its records for JS,
+and run the integrity checks and the Lookahead Lab.
+
+The same file runs natively (the export script that produces first-paint data) and inside
+Pyodide (live runs), so both sides build runs, metrics and record hashes with identical code.
+Everything returned is JSON text: timestamps are strings (int ns exceed JS's 2^53), and
+non-finite floats become null.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from tessera.data.sources.csv_bars import to_epoch_ns
+from tessera.metrics.returns import accounting_residual, metrics_from_frames
+from tessera.runner.build import make_strategy, run_from_config
+from tessera.runner.config import RunConfig
+from tessera.runner.probe import ProbedStrategy
+from tessera.runner.record_hash import CANONICAL_KINDS, record_hash
+from tessera.runner.recorder import MemoryRecorder
+
+DATA_DIR = "data"  # set to "/data" inside Pyodide
+_last_probe: ProbedStrategy | None = None
+
+
+def _num(v: Any) -> Any:
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    return v
+
+
+def _dumps(obj: Any) -> str:
+    return json.dumps(obj, allow_nan=False, separators=(",", ":"))
+
+
+def columns(rows: list[dict[str, Any]]) -> dict[str, list[Any]]:
+    """Row dicts -> column lists; `ts` as strings, non-finite floats as null."""
+    keys: list[str] = []
+    for row in rows:
+        keys.extend(k for k in row if k not in keys)
+    return {k: [str(r.get(k)) if k == "ts" else _num(r.get(k)) for r in rows] for k in keys}
+
+
+def to_config(ui: dict[str, Any]) -> RunConfig:
+    """UI config (dates as YYYY-MM-DD) -> RunConfig."""
+    return RunConfig(
+        strategy=ui["strategy"],
+        symbols=[ui["symbol"]],
+        start_ts=to_epoch_ns(ui["start"]),
+        end_ts=to_epoch_ns(ui["end"]),
+        data_source=DATA_DIR,
+        seed=int(ui.get("seed", 0)),
+        initial_cash=float(ui["cash"]),
+        params=dict(ui.get("params", {})),
+        cost_bps=float(ui["cost_bps"]),
+    )
+
+
+def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
+    """Run one config; return hash, metrics, record counts and columnar records."""
+    global _last_probe
+    config = to_config(ui)
+    mem = MemoryRecorder()
+    strategy = None
+    if probe:
+        inner = make_strategy(config.strategy, config.params, config.initial_cash)
+        strategy = _last_probe = ProbedStrategy(inner)
+    run_from_config(config, mem, strategy=strategy)
+    metrics = metrics_from_frames(mem.frame("portfolio"), mem.frame("fill"))
+    counts = {k: len(mem.records.get(k, [])) for k in CANONICAL_KINDS}
+    return {
+        "config": ui,
+        "record_hash": record_hash(mem.records),
+        "metrics": {k: _num(float(v)) for k, v in metrics.items()},
+        "record_counts": counts,
+        "records": {k: columns(mem.records.get(k, [])) for k in CANONICAL_KINDS},
+        "n_snapshots": len(_last_probe.snapshots) if probe and _last_probe else 0,
+    }
+
+
+def run_json(ui_json: str, probe: bool = False) -> str:
+    return _dumps(run(json.loads(ui_json), probe))
+
+
+def snapshot_json(i: int) -> str:
+    """What the strategy knew at event i of the last probed run."""
+    if _last_probe is None:
+        raise RuntimeError("no probed run yet")
+    s = _last_probe.snapshots[i]
+    ev = s["event"]
+    event = {
+        k: _num(getattr(ev, k))
+        for k in ("open", "high", "low", "close", "volume")
+        if hasattr(ev, k)
+    }
+    state = {
+        k: [_num(x) for x in v] if isinstance(v, list) else _num(v) for k, v in s["state"].items()
+    }
+    orders = [
+        {"symbol": o.symbol, "side": o.side, "qty": _num(o.qty), "type": o.type, "tag": o.tag}
+        for o in s["orders"]
+    ]
+    return _dumps(
+        {
+            "i": i,
+            "ts": str(s["ts"]),
+            "event": {"symbol": ev.symbol, **event},
+            "ctx": {
+                "ts": str(s["ctx"]["ts"]),
+                "cash": _num(s["ctx"]["cash"]),
+                "positions": s["ctx"]["positions"],
+            },
+            "state": state,
+            "orders": orders,
+        }
+    )
+
+
+def accounting_json(portfolio_json: str, initial_cash: float) -> str:
+    """Accounting check on portfolio records: max |realized + unrealized - (equity - cash0)|."""
+    import pandas as pd
+
+    cols = json.loads(portfolio_json)
+    frame = pd.DataFrame(cols)
+    frame["ts"] = frame["ts"].map(int)
+    resid = accounting_residual(frame, initial_cash).abs()
+    tolerance = 1e-6 * initial_cash
+    worst = int(resid.to_numpy().argmax()) if len(resid) else -1
+    return _dumps(
+        {
+            "n": len(resid),
+            "max_abs": _num(float(resid.max())) if len(resid) else None,
+            "at_ts": str(resid.index[worst]) if worst >= 0 else None,
+            "tolerance": tolerance,
+            "tolerance_text": "1e-6 x initial_cash",
+            "pass": bool(len(resid) and float(resid.max()) <= tolerance),
+        }
+    )
+
+
+def cheat_json(ui_json: str) -> str:
+    """Run the cheating strategy through the real engine and report what actually happened."""
+    from cheat import CheatByPeekingFuture
+
+    config = to_config(json.loads(ui_json))
+    try:
+        run_from_config(config, MemoryRecorder(), strategy=CheatByPeekingFuture())
+    except AttributeError as exc:
+        return _dumps({"raised": True, "type": type(exc).__name__, "message": str(exc)})
+    except Exception as exc:  # anything else is not the expected structural refusal
+        return _dumps({"raised": False, "type": type(exc).__name__, "message": str(exc)})
+    return _dumps({"raised": False, "type": None, "message": "completed without raising"})
+
+
+def naive_json(ui_json: str) -> str:
+    """Run the naive reference harness (lookahead on purpose) on an ma_crossover config."""
+    from naive_backtest import run_naive
+
+    ui = json.loads(ui_json)
+    config = to_config(ui)
+    portfolio, fills = run_naive(
+        Path(DATA_DIR) / f"{ui['symbol']}.csv",
+        ui["symbol"],
+        config.start_ts,
+        config.end_ts,
+        int(config.params["fast"]),
+        int(config.params["slow"]),
+        config.cost_bps,
+        config.initial_cash,
+        float(config.params.get("target_frac", 0.10)),
+    )
+    metrics = metrics_from_frames(portfolio, fills)
+    return _dumps(
+        {
+            "metrics": {k: _num(float(v)) for k, v in metrics.items()},
+            "portfolio": columns(portfolio.to_dict("records")),
+        }
+    )

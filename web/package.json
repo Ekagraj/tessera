@@ -1,0 +1,24 @@
+{
+  "name": "tessera-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "export": "cd .. && python3 web/scripts/export_web_data.py",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "parity": "node scripts/parity.mjs"
+  },
+  "dependencies": {
+    "preact": "11.2.0",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "pyodide": "314.0.8",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}
