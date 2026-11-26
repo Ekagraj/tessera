@@ -54,6 +54,11 @@ export function Chart(p: ChartProps) {
             tags.sort((a, b) => a.y - b.y);
             const h = 16 * devicePixelRatio;
             for (let i = 1; i < tags.length; i++) tags[i].y = Math.max(tags[i].y, tags[i - 1].y + h); // no overlap
+            const bottom = u.bbox.top + u.bbox.height - h / 2; // keep the stack inside the plot
+            for (let i = tags.length - 1; i >= 0; i--) {
+              const limit = i === tags.length - 1 ? bottom : tags[i + 1].y - h;
+              tags[i].y = Math.min(tags[i].y, limit);
+            }
             ctx.save();
             ctx.font = `${11 * devicePixelRatio}px "JetBrains Mono", ui-monospace, monospace`;
             ctx.textBaseline = "middle";
