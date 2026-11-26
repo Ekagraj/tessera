@@ -58,12 +58,16 @@ Legend: ✅ done · 🔨 in progress · ⬜ not started
 | 9 | Metrics + tearsheet (`metrics/`) | ✅ | Returns/drawdown/Sharpe/turnover from a run dir; 4-panel tearsheet; `tessera report`. 51 tests pass. |
 | 10 | Data, run it, write it up | ✅ | **Parts 1–2**: six real adjusted tickers (2005–2026) validated + all gates pass; both strategies run across all six at 0/5 bps via the CLI; fixed-share→fixed-fractional sizing bug found and fixed. **Part 3**: README written after Tasks 11–12, from the canonical 24-run grid. |
 | 11 | Fix the D32 midnight-bar leak (`data/`, `runner/`) | ✅ | Bars stamped at the 16:00 ET session close (UTC), not midnight — closes the latent future-leak when a daily source is merged with intraday. DST-correct (21:00 UTC winter / 20:00 summer); behavior-preserving on the single-source grid. Manifest now versions the timestamp convention so `verify` raises a loud `ConventionMismatch` instead of silently reproducing a different run (D42); option B, storing dates in `RunConfig`, scheduled. 61 tests pass. |
+| 13 | Web UI + strategy comparison (`web/`, small `runner/`/`metrics/` additions, 3 new strategies) | 🔨 | Built on branch `frontend`: Compare (independent runs, in/out-of-sample split, warm-up, exposure), Run detail, Lookahead Lab, What we caught. Real engine in the browser via Pyodide; 96/96 exported runs record-identical in Pyodide. Preview deploy not done yet. 131 pytest + 60 Vitest + 11 Playwright. |
 | 12 | Margin / leverage check (`portfolio/`, `core/`) | ✅ | Closes D35 (the only real return-inflation vector): the engine rejects a fill that would push gross exposure above `max_leverage × equity` (default 1×), dropping the order and emitting seam-6's `reject` record. Covers shorts; de-risking always allowed. Pure predicate `accounting.admits_fill`. Zero rejections + identical metrics on the grid. 63 tests pass. |
 
 **Right now:** Tasks 0–12, the validation suite and the README are complete and committed on
-`main` (pushed to `origin`, at `607852b`). The **web UI** is in progress on branch `frontend`
-(spec `docs/WEB_UI_PROMPT.md`): Phase 2 (browser-ready run path) is done, with 77 tests green
-and the 24-run grid bit-identical before and after the refactor (D45–D48). Phase 3 (the UI) is next.
+`main` (pushed to `origin`, at `607852b`). The **web UI** (Task 13, spec `docs/WEB_UI_PROMPT.md`)
+is built on branch `frontend`, not pushed: the Compare page (six strategy variants or one strategy
+across six symbols, as independent runs, with an adjustable in/out-of-sample split ranked by
+in-sample Sharpe), Run detail, Lookahead Lab and What we caught. It added three strategies with
+fixed a-priori defaults (D49), period metrics, average gross exposure and a determinism rule for
+strategy code. Pyodide parity is 96/96 record-identical. Next: the preview deploy.
 
 **Task 10 (done).** Parts 1–2: real adjusted daily bars for AAPL/MSFT/JPM/XOM/KO/NVDA (2005–2026) are installed in
 `data/` and pass every validation + corporate-action gate; both example strategies run across
@@ -148,7 +152,10 @@ As tasks land, entries move from stub → a real description of behavior.
 | `base.py` | `Order` (frozen intent), `Strategy` protocol (`on_event(event, ctx) -> list[Order]`), and `Context` — a fresh, frozen, per-event snapshot exposing only `ts`, `cash`, read-only `positions`, and `position(symbol)`. Look-ahead impossible by absence of any future channel. | **done** |
 | `examples/ma_crossover.py` | `MaCrossover(fast, slow, target_frac, initial_cash)`: long when fast SMA > slow SMA, flat otherwise; keeps its own two ring buffers. Sizes by **fixed-fractional notional** (`qty = target_frac × initial_cash / close`), not a fixed share count. | **done** |
 | `examples/reversal.py` | `Reversal(target_frac, initial_cash)`: long after a down day, short after an up day; keeps only the previous close. Targets `±target_frac × initial_cash` notional and orders the **delta** to target, so a flip crosses zero in one order. | **done** |
-| `examples/buy_and_hold.py` | `BuyAndHold(target_frac, initial_cash)`: buy once on the first bar (sized at that close) and hold forever — the benchmark baseline. Used by `test_validation.py` as the engine's ground-truth subject. Not wired into the CLI yet (D44). | **done** |
+| `examples/buy_and_hold.py` | `BuyAndHold(target_frac, initial_cash)`: buy once on the first bar (sized at that close) and hold forever — the benchmark baseline. Used by `test_validation.py` as the engine's ground-truth subject. Registered as `buy_and_hold`; callers must pass `target_frac` (D48). | **done** |
+| `examples/ts_momentum.py` | `TsMomentum(lookback=252, long_short=False, ...)`: long when close / close 252 bars ago − 1 > 0, flat (or short with `long_short`) otherwise; holds the entry share count. Flat for the first `lookback` bars. Fixed default (D49). | **done** |
+| `examples/rsi_reversion.py` | `RsiReversion(period=14, entry=30, exit=50, ...)`: Wilder RSI from its own running averages; buy below 30, exit above 50. Flat for the first `period` bars. Fixed defaults (D49). | **done** |
+| `examples/vol_target.py` | `VolTarget(window=20, target_vol=0.15, band=0.10, ...)`: a 10% sleeve scaled so it targets 15% annualised vol (≈1.5% of the account at most), from a plain-Python sample stdev of simple returns; re-sizes only outside a 10% band. Fixed defaults; simple, not log, returns for cross-platform determinism (D49 + amendment). | **done** |
 
 ### `tessera/data/` — sources → events
 | File | Owns | Status |
@@ -162,7 +169,7 @@ As tasks land, entries move from stub → a real description of behavior.
 | `config.py` | `RunConfig` (frozen, seam-7 fields) + `to_dict`/`from_dict` for the manifest. | **done** |
 | `manifest.py` | `write_manifest`/`read_manifest` (config, git commit, data hash, versions, seed, **timestamp convention**, **per-kind `record_counts`**, timings) and `verify(run_dir, run_fn)` re-running the config and comparing parquet content. `verify` raises **`ConventionMismatch`** when a run's stored timestamp convention differs from the current code's, rather than silently reproducing a different run (D42). `record_counts` states the reject count affirmatively (D43). | **done** |
 | `recorder.py` | `ParquetRecorder` (buffer by kind → fills/orders/portfolio/**reject**.parquet; `record_counts()` for affirmative provenance), `NullRecorder`, `MultiRecorder`, and **`MemoryRecorder`** (records by kind in emission order, for the browser and `record_hash`, D46). (Protocol lives in `core/engine.py`.) | **done** |
-| `build.py` | The strategy registry (`buy_and_hold`, `ma_crossover`, `reversal`), `make_strategy` and `run_from_config`, the shared reproducible core. Imports no typer/pyarrow so the browser can use it (D45). `make_strategy` **injects `config.initial_cash`** into strategies that accept it, and requires `buy_and_hold` to get an explicit `target_frac` (D48). | **done** |
+| `build.py` | The strategy registry (`buy_and_hold`, `ma_crossover`, `reversal`, `ts_momentum`, `rsi_reversion`, `vol_target`), `make_strategy` and `run_from_config`, the shared reproducible core. Imports no typer/pyarrow so the browser can use it (D45). `make_strategy` **injects `config.initial_cash`** into strategies that accept it, and requires `buy_and_hold` to get an explicit `target_frac` (D48). | **done** |
 | `cli.py` | `tessera run` (RunConfig → run → parquet + manifest), `tessera verify`, and `tessera report` (metrics line + tearsheet PNG). Re-exports `run_from_config` from `build.py`. | **done** |
 | `record_hash.py` | `record_hash`: SHA-256 of a canonical serialization of a run's emitted records (floats as `float.hex()`). New with the web UI; not a manifest field (D47). | **done** |
 | `probe.py` | `ProbedStrategy`: wraps a strategy and snapshots the ctx, copied strategy state and returned orders after each event, outside the record stream. Used by the UI's "strategy state at t" panel. | **done** |
@@ -170,7 +177,7 @@ As tasks land, entries move from stub → a real description of behavior.
 ### `tessera/metrics/` — offline analysis
 | File | Owns | Status |
 |------|------|--------|
-| `returns.py` | `compute_metrics` (reads `portfolio.parquet`/`fills.parquet`) wraps `metrics_from_frames` (in-memory frames, the browser path): total/annualized return, vol, Sharpe, max drawdown, turnover, hit rate, win/loss. Plus `equity_curve`/`drawdown_series`/`rolling_sharpe` and `accounting_residual` (realized + unrealized − (equity − initial cash), per timestamp). Offline, never the engine. | **done** |
+| `returns.py` | `compute_metrics` (reads `portfolio.parquet`/`fills.parquet`) wraps `metrics_from_frames` (in-memory frames, the browser path): total/annualized return, vol, Sharpe, max drawdown, turnover, hit rate, win/loss. Plus `equity_curve`/`drawdown_series`/`rolling_sharpe`, `accounting_residual` (realized + unrealized − (equity − initial cash), per timestamp), `monthly_returns`, `period_metrics` (a slice of one run, rebased at the boundary equity, D50) and `avg_gross_exposure` (time-averaged |position × close| / equity, positions rebuilt from fills). Offline, never the engine. | **done** |
 | `tearsheet.py` | `render(run_dir)`: a 4-panel PNG (equity, underwater drawdown, rolling 60-period Sharpe, return histogram). Headless Agg backend. | **done** |
 
 ### `tests/` — the three load-bearing invariants
@@ -187,7 +194,11 @@ As tasks land, entries move from stub → a real description of behavior.
 | `test_events_clock.py` | Clock moves forward only (backward raises); identical-ts events order deterministically; events are frozen + slotted. **8 tests.** | **done** |
 | `test_queue.py` | Three sources merge in order; identical ts break by source priority; out-of-order source raises; merge is lazy over infinite sources. **5 tests.** | **done** |
 | `test_fills.py` | Next-open fill (not current close), latency delays fill, symbol matching, bps cost, non-bar events don't fill, one-shot limit crossing. **6 tests.** | **done** |
-| `test_browser_ready.py` | The web UI's browser path: `buy_and_hold` registered and requires `target_frac`; the CLI rejects a bad strategy before making a run dir; in-memory metrics bit-equal the parquet path; accounting residual is tiny on a real run; `record_hash` matches a written-out canonical serialization and separates int from float; the probe leaves the record hash unchanged and its snapshots are copies; a full backtest + metrics runs in a subprocess with `typer` and `pyarrow` blocked. **10 tests.** | **done** |
+| `test_new_strategies.py` | The three added strategies: warm-up silence, exact sizing, entry/exit, the L/S flip as one delta order, hand-computed Wilder RSI, the vol weight vs `statistics.stdev`, the re-size band, protocol conformance, and real-data runs with 0 rejects. **16 tests.** | **done** |
+| `test_strategy_determinism_rules.py` | AST check that `tessera/strategy` uses no transcendentals, `**` or `pow()` (not correctly rounded across platforms), plus checks that the checker flags each banned form. **18 tests.** | **done** |
+| `test_webapi.py` | The UI's Python glue: each strategy's warm-up equals the bar of its first possible order; in/out-of-sample periods chain exactly to the full run and fills add up; exposure is the bar-weighted mix of the periods; a custom re-split matches the run; the compact equity summary is within a cent. **8 tests.** | **done** |
+| `test_reference_harness.py` | The Lookahead Lab's naive harness (deliberately outside `tessera/`): hand-checked fills in both lookahead modes, the run stops at a wipe-out, and same-close mode trades as often as the engine. **6 tests.** | **done** |
+| `test_browser_ready.py` | The web UI's browser path: `buy_and_hold` registered and requires `target_frac`; the CLI rejects a bad strategy before making a run dir; in-memory metrics bit-equal the parquet path; accounting residual is tiny on a real run; `record_hash` matches a written-out canonical serialization and separates int from float; the probe leaves the record hash unchanged and its snapshots are copies; a full backtest + metrics runs in a subprocess with `typer` and `pyarrow` blocked; plus `total_costs`, `monthly_returns`, `period_metrics` and `avg_gross_exposure` (hand-computed, and against (equity − cash) / equity on real long-only runs). **16 tests.** | **done** |
 | `test_validation.py` | The engine vs **independently computable ground truth** (D44): buy-and-hold on all six real symbols reproduces pandas total/annualized return, vol, and max drawdown to machine precision, with the only residual being the next-open entry (asserted == the first overnight gap); plus analytic anchors — constant-return equity `= initial×(1+r)^k` and an integer-exact round-trip PnL. **3 tests.** | **done** |
 
 ### Project root & docs
@@ -378,3 +389,16 @@ As tasks land, entries move from stub → a real description of behavior.
   with a required `target_frac` (D48). Guard: the 24-run README grid was run before and after, and
   payloads, parquet content and all 12 `compute_metrics` values were bit-identical on every run
   (0 rejects). 77 tests green; ruff check + mypy-strict clean.
+- **Web UI Phase 3 and strategy comparison (branch `frontend`, Task 13).** Built `web/` (Vite +
+  TypeScript + Preact + uPlot, Pyodide 314.0.8 in a worker): Compare (primary page; independent
+  runs, in/out-of-sample split ranked by in-sample Sharpe, warm-up, average gross exposure),
+  Run detail (KPI receipts, equity vs benchmark, cost sweep stated as a bracket of tested levels,
+  monthly mosaic, strategy state at t via the probe, three live integrity checks), Lookahead Lab
+  (real engine vs a labelled naive harness, which stops at a wipe-out) and What we caught (each
+  item with its guarding tests). Added `ts_momentum`, `rsi_reversion` and `vol_target` with fixed
+  defaults (D49); vol_target switched from log to simple returns after `math.log` broke parity on
+  6/96 runs (D49 amendment), and a determinism rule now bans transcendentals in strategy code. The
+  in/out-of-sample method is one run split at the boundary (D50). Export: 96 native runs, with an
+  index and compact equity files so Compare's first load is about 0.5 MB gzipped; full records only
+  for Run detail. Parity 96/96 record-identical in Pyodide. 131 pytest + 60 Vitest + 11 Playwright
+  (1470px and 390px). Not done: preview deploy.

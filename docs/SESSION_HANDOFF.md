@@ -52,23 +52,44 @@ the source of truth for *how we work*.
   buy-and-hold vs pandas on all six symbols (match to machine precision) plus hand-derived analytic
   anchors. A `BuyAndHold` benchmark strategy was added and is now registered as `buy_and_hold`
   (it requires an explicit `target_frac`, D48). **Task 10 Part 3 (README) is done** and committed.
-- **Web UI, in progress on branch `frontend`** (spec: `docs/WEB_UI_PROMPT.md`). Phase 2 done: the
-  run path imports no typer/pyarrow (`runner/build.py`, D45), `MemoryRecorder` +
-  `metrics_from_frames` (D46), `record_hash` (D47) and `ProbedStrategy` (`runner/probe.py`). The
-  24-run README grid is bit-identical before and after the refactor.
+- **Web UI ("Tessera Terminal"), built on branch `frontend`, not pushed, not deployed** (spec:
+  `docs/WEB_UI_PROMPT.md`; it lives in `web/`). It runs the real engine in the browser with Pyodide
+  314.0.8 and opens on **Compare**, which shows several strategies as *independent runs, not a
+  combined portfolio*, with an adjustable in-sample / out-of-sample split (D50), warm-up lengths
+  and average gross exposure. The other pages are Run detail (metrics, equity vs benchmark, cost
+  sweep, monthly mosaic, strategy state at t, integrity checks), Lookahead Lab (Tessera vs a naive
+  harness in `web/reference/` that has lookahead on purpose), and What we caught.
+  - Engine-side additions: `runner/build.py` (D45), `MemoryRecorder` + `metrics_from_frames`
+    (D46), `record_hash` (D47), `buy_and_hold` registered with a required `target_frac` (D48),
+    `runner/probe.py`, and in `metrics/`: `monthly_returns`, `period_metrics` and
+    `avg_gross_exposure`.
+  - Three new strategies, `ts_momentum` (long/flat or `long_short`), `rsi_reversion` and
+    `vol_target`, have **fixed defaults that must never be tuned on this data** (D49). vol_target
+    uses simple returns: `math.log` broke cross-platform parity (D49 amendment).
+    `tests/test_strategy_determinism_rules.py` bans transcendentals, `**` and `pow()` in
+    `tessera/strategy`.
+  - **Parity:** `cd web && npm run parity` re-runs all 96 exported runs in Pyodide under Node.
+    Records must match exactly, and do (96/96).
+  - **Run it:** `cd web && npm run export` (writes `public/data` + `public/py`, gitignored), then
+    `npm run dev`. Checks: `npm test` (Vitest), `npm run e2e` (Playwright on local Chrome at
+    1470px and 390px; it reuses a dev server on port 5199).
 - **Scheduled work (don't lose it):** **Task 11 option B** — store *calendar dates* (not raw ns) in
   `RunConfig` so a boundary is convention-stable. D42's guard *detects* the reproducibility break; B
   *cures* it. **Trigger: the next time `RunConfig` is modified, or when intraday bar-splitting lands,
   whichever comes first.** It's a seam-7 change (flag it). See D42 + PROGRESS "Deferred / scheduled".
-- **Next:** Web UI Phase 3, in the build order in `docs/WEB_UI_PROMPT.md` ((a)–(d), then stop
-  for approval). Then the end-of-week "interview me" prompt.
+- **Next:** the preview deploy (`vercel deploy` from `web/` **without `--prod`**; ask the user to
+  run `! vercel login` first; Deployment Protection may limit the link to the user's account). The
+  deploy folder is about 80 MB, mostly the 96 full-record files only Run detail uses; slim that
+  first if size matters. Then the end-of-week "interview me" prompt.
 - **Git:** remote `origin` → `https://github.com/Ekagraj/tessera.git`; its `main` is at `607852b`.
   Everything through Task 12, the validation suite and the README is committed on `main`. Web UI
-  work is on the local branch `frontend` (not pushed). Push only when the user asks. Raw source CSVs
+  work is on the local branch `frontend`, which is ahead of `main` and not pushed. Push only when the user asks. Raw source CSVs
   live in `Stooq_csv/` (gitignored, like `data/`); the six installed series in `data/` are also
   gitignored.
-- **Total tests passing:** 77 (`test_browser_ready.py` added 10 for the web UI's browser path).
-  ruff check + mypy-strict clean. `ruff format --check` flags two files untouched by recent work
+- **Total tests passing:** 131 pytest (new files: `test_browser_ready.py` 16, `test_webapi.py` 8,
+  `test_new_strategies.py` 16, `test_reference_harness.py` 6, `test_strategy_determinism_rules.py`
+  18), 60 Vitest, and 11 Playwright (plus 1 phone-only screenshot test, skipped at desktop width).
+  Parity: 96/96 record-identical. ruff check + mypy-strict clean. `ruff format --check` flags two files untouched by recent work
   (`data/sources/csv_bars.py`, `portfolio/accounting.py`); cause not checked, left as is.
 
 ---
