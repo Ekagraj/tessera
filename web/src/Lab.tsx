@@ -5,13 +5,13 @@
 import { useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
-import { col, STRATEGY_PARAMS, tsToSec, type RunResult, type UiConfig } from "./data";
+import { col, dateOf, STRATEGY_PARAMS, tsToSec, type RunResult, type UiConfig } from "./data";
 import { glyph, num, pct, pp, usdShort } from "./format";
 import { call, pyStatus } from "./py";
 import { useSignal } from "./signal";
 import { T } from "./tokens";
 
-interface Naive { metrics: Record<string, number | null>; portfolio: Record<string, (string | number)[]> }
+interface Naive { metrics: Record<string, number | null>; portfolio: Record<string, (string | number)[]>; wiped_out_ts: string | null }
 const BANNER = "Naive reference harness, not Tessera. Contains lookahead on purpose.";
 const MODES = [
   { mode: "same_close", title: "Naive: fills at the signal bar's close", short: "naive, same close", color: T.naive, dash: [6, 4] },
@@ -73,9 +73,9 @@ export function Lab({ config }: { config: UiConfig }) {
 
   const notReady = py.state !== "ready";
   const desc = strategy === "ma_crossover" ? `moving-average crossover (${cfg.params.fast}/${cfg.params.slow})` : "reversal strategy (long after a down day, short after an up day)";
-  const cols: { title: string; color: string; m: Record<string, number | null> | undefined; naive: boolean }[] = [
-    { title: "Tessera engine", color: T.strat, m: res?.t.metrics, naive: false },
-    ...MODES.map((md, k) => ({ title: md.title, color: md.color, m: res?.n[k].metrics, naive: true })),
+  const cols: { title: string; color: string; m: Record<string, number | null> | undefined; naive: boolean; wiped: string | null }[] = [
+    { title: "Tessera engine", color: T.strat, m: res?.t.metrics, naive: false, wiped: null },
+    ...MODES.map((md, k) => ({ title: md.title, color: md.color, m: res?.n[k].metrics, naive: true, wiped: res?.n[k].wiped_out_ts ?? null })),
   ];
   return (
     <>
@@ -109,6 +109,9 @@ export function Lab({ config }: { config: UiConfig }) {
                     const v = c.m ? c.m[key] : undefined;
                     const t = res?.t.metrics[key];
                     const d = c.naive && v != null && t != null ? v - t : null;
+                    if (c.wiped && key !== "n_trades") {
+                      return <td class="num warn">wiped out on {dateOf(c.wiped)}</td>;
+                    }
                     return (
                       <td class="num">
                         {c.m ? f(v ?? null) : "[not yet run]"}
@@ -121,9 +124,12 @@ export function Lab({ config }: { config: UiConfig }) {
             </tbody>
           </table>
         </div>
-        <p class="note pad">Lookahead can move results in either direction, and a lookahead bug is a bug either way. For example, reversal shorts after an up move. If its signal sees tomorrow's close, it shorts into a rise it already knows about and buys into a known fall, so it loses on every bar.</p>
-        {res && [res.t.metrics, ...res.n.map((n) => n.metrics)].some((m) => m.annualized_return == null) && (
-          <p class="note pad">n/a: final equity is at or below zero, so CAGR is undefined (tessera.metrics returns NaN).</p>
+        <p class="note pad">Lookahead can move results in either direction, and a lookahead bug is a bug either way.</p>
+        {res?.cfg.strategy === "reversal" && (
+          <p class="note pad">Applied to tomorrow's close, the reversal rule is a perfect anti-signal: it shorts every rise it already knows about and buys every known fall, so it loses on every bar.</p>
+        )}
+        {res?.n.some((n) => n.wiped_out_ts) && (
+          <p class="note pad">A naive run stops when its equity reaches zero ("wiped out"). Tessera's 1× leverage cap would reject the fills that take equity below zero, so continuing would differ from the engine in more than fill timing. Fills are counted up to the wipe-out.</p>
         )}
       </section>
 
