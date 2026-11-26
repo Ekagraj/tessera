@@ -123,7 +123,18 @@ pre.code { margin: 0 0 10px; padding: 12px; background: var(--bg); border: 1px s
 
 @media (max-width: 900px) {
   .shell, .shell.norail, .shell.solo { grid-template-columns: 1fr; }
-  .left, .rail { border: 0; border-bottom: 1px solid var(--line); }
+  /* content first on small screens; settings and the integrity rail follow it */
+  main { order: 1; } .rail { order: 2; } .left { order: 3; }
+  .left, .rail { border: 0; border-top: 1px solid var(--line); }
+  .top { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 12px; }
+  .top .spacer { display: none; }
+  .pill { margin-left: auto; }
+  .pages { order: 3; width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .pages a { white-space: nowrap; }
+  .modes { flex-wrap: wrap; }
+  .modes .ltab { height: auto; min-height: 30px; padding: 6px 10px; }
+  .row-inline { flex-wrap: wrap; }
+  .h1 .tag { display: inline-block; margin: 6px 0 0; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .state, .lab, .caught { grid-template-columns: 1fr; }
   .runchip { display: none; }
