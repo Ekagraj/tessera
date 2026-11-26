@@ -73,3 +73,15 @@ describe("cost bracket (tested levels only, never interpolated)", async () => {
     expect(monthStartIndex(ts, 2007, 1)).toBe(-1);
   });
 });
+
+describe("cost bracket wording", () => {
+  it("states a one-sided result plainly", async () => {
+    const { bracketText } = await import("../src/bracket");
+    expect(bracketText({ kind: "none", lo: 0, hi: 20, above: false })).toBe("Below the benchmark at every tested cost (0–20 bps).");
+    expect(bracketText({ kind: "between", lo: 5, hi: 10 })).toContain("between 5 and 10 bps");
+  });
+  it("total return is in the strip but uncoloured", async () => {
+    const { KPIS } = await import("../src/kpis");
+    expect(KPIS[0]).toMatchObject({ key: "total_return", good: 0 });
+  });
+});

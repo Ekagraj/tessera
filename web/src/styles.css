@@ -63,7 +63,7 @@ label.f input, label.f select { width: 100%; height: 28px; padding: 0 8px; backg
 .scroll { overflow: auto; }
 
 /* KPI strip */
-.kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.kpis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
 .kpi { padding: 10px 12px; border-right: 1px solid var(--line); }
 .kpi:last-child { border-right: 0; }
 .kpi .k { font-size: 11px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
@@ -154,7 +154,7 @@ table.metrics th { vertical-align: bottom; }
 /* KPI receipts */
 .kpi { position: relative; cursor: help; }
 .receipt { display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 320px; z-index: 10; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
-.kpi:nth-last-child(-n+3) .receipt { left: auto; right: 0; }
+.kpi:nth-last-child(-n+4) .receipt { left: auto; right: 0; }
 .kpi:hover .receipt, .kpi:focus .receipt, .kpi:focus-within .receipt { display: block; }
 .receipt dt { color: var(--muted); font-size: 11px; margin-top: 6px; }
 .receipt dt:first-child { margin-top: 0; }

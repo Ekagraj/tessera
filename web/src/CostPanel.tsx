@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
+import { bracketText } from "./bracket";
 import { COST_LEVELS, costBracket, tsToSec, type UiConfig } from "./data";
 import { deltaClass, glyph, pct, pp, usdShort } from "./format";
 import { call, pyStatus } from "./py";
@@ -87,11 +88,4 @@ export function CostPanel({ config, bench, benchLabel }: { config: UiConfig; ben
       </div>
     </section>
   );
-}
-
-function bracketText(b: ReturnType<typeof costBracket>): string {
-  if (b.kind === "at") return `Strategy and benchmark CAGR are equal at the tested level ${b.bps} bps.`;
-  if (b.kind === "between") return `Strategy CAGR crosses the benchmark's between ${b.lo} and ${b.hi} bps (adjacent tested levels; not interpolated).`;
-  if (b.kind === "none") return `No crossover between ${b.lo} and ${b.hi} bps: the strategy's CAGR is ${b.above ? "above" : "below"} the benchmark's at every tested level.`;
-  return "No usable results.";
 }

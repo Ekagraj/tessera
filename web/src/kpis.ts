@@ -5,6 +5,7 @@ import { num, pct, pp, usd } from "./format";
 export type Fmt = (x: number | null) => string;
 // good: 1 = higher is better (coloured green/red); 0 = no inherent direction (neutral, sign only).
 export const KPIS: { key: string; label: string; fmt: Fmt; dfmt: Fmt; good: 1 | 0; formula: string; kinds: ("portfolio" | "fill")[] }[] = [
+  { key: "total_return", label: "Total return", fmt: (x) => pct(x), dfmt: (x) => pp(x), good: 0, formula: "E_last / E_first − 1", kinds: ["portfolio"] },
   { key: "annualized_return", label: "CAGR", fmt: (x) => pct(x), dfmt: (x) => pp(x), good: 1 , formula: "(E_last / E_first)^(252 / n) − 1, n = daily returns", kinds: ["portfolio"] },
   { key: "sharpe", label: "Sharpe", fmt: (x) => num(x, 2), dfmt: (x) => num(x, 2, true), good: 1 , formula: "mean(r) / std(r, ddof=1) × √252, r = daily equity returns", kinds: ["portfolio"] },
   { key: "max_drawdown", label: "Max DD", fmt: (x) => pct(x), dfmt: (x) => pp(x), good: 1 , formula: "min(E / running max(E) − 1)", kinds: ["portfolio"] },
