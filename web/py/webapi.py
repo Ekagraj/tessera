@@ -155,8 +155,8 @@ def cheat_json(ui_json: str) -> str:
     return _dumps({"raised": False, "type": None, "message": "completed without raising"})
 
 
-def naive_json(ui_json: str) -> str:
-    """Run the naive reference harness (lookahead on purpose) on an ma_crossover config."""
+def naive_json(ui_json: str, mode: str = "same_close") -> str:
+    """Run the naive reference harness (lookahead on purpose) on the same config."""
     from naive_backtest import run_naive
 
     ui = json.loads(ui_json)
@@ -166,15 +166,16 @@ def naive_json(ui_json: str) -> str:
         ui["symbol"],
         config.start_ts,
         config.end_ts,
-        int(config.params["fast"]),
-        int(config.params["slow"]),
+        config.strategy,
+        config.params,
         config.cost_bps,
         config.initial_cash,
-        float(config.params.get("target_frac", 0.10)),
+        mode,
     )
     metrics = metrics_from_frames(portfolio, fills)
     return _dumps(
         {
+            "mode": mode,
             "metrics": {k: _num(float(v)) for k, v in metrics.items()},
             "portfolio": columns(portfolio.to_dict("records")),
         }
