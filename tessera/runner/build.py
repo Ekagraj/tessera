@@ -22,12 +22,18 @@ from tessera.runner.config import RunConfig
 from tessera.strategy.examples.buy_and_hold import BuyAndHold
 from tessera.strategy.examples.ma_crossover import MaCrossover
 from tessera.strategy.examples.reversal import Reversal
+from tessera.strategy.examples.rsi_reversion import RsiReversion
+from tessera.strategy.examples.ts_momentum import TsMomentum
+from tessera.strategy.examples.vol_target import VolTarget
 
 # Name -> strategy class. New strategies register here.
 STRATEGIES: dict[str, Any] = {
     "buy_and_hold": BuyAndHold,
     "ma_crossover": MaCrossover,
     "reversal": Reversal,
+    "rsi_reversion": RsiReversion,
+    "ts_momentum": TsMomentum,
+    "vol_target": VolTarget,
 }
 
 # Params a strategy must be given explicitly. BuyAndHold's class default (target_frac=1.0)
