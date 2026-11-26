@@ -700,3 +700,39 @@ the account at most. Why fixed: the UI shows in-sample vs out-of-sample results,
 chosen after looking at these six symbols would contaminate that comparison. Alternatives: a
 parameter search (rejected for that reason), or more strategies (deferred). Revisit only with new
 data that was never used to look at results.
+
+**Amendment (vol_target return definition).** `vol_target` originally used daily log returns.
+`math.log` is not correctly rounded under IEEE 754, so macOS's libm and Pyodide's libm disagree in
+the last bit on a few inputs (4 of 5,434 AAPL ratios), and native/Pyodide parity failed on 6 of 96
+runs. It now uses simple returns, `c / prev - 1`, which use only correctly rounded operations and
+match how `tessera.metrics` defines returns (pct_change); the variance uses `x * x` because
+CPython's `float ** n` calls libm `pow`. The change was decided on determinism grounds before any
+comparison of log- vs simple-return results was run. Note for the record: the earlier report had
+already shown vol_target's log-return in/out-of-sample results. Effect, native runs at 5 bps over
+2005-01-03 to 2024-12-31 (full period):
+
+| Symbol | Total return (log → simple) | Sharpe (log → simple) | Max DD (log → simple) | Fills (log → simple) |
+|---|---|---|---|---|
+| AAPL | 40.75% → 40.68% | 1.25 → 1.24 | -2.65% → -2.63% | 718 → 728 |
+| MSFT | 26.18% → 26.54% | 0.78 → 0.79 | -2.58% → -2.55% | 636 → 634 |
+| JPM | 19.65% → 19.82% | 0.61 → 0.61 | -2.85% → -2.78% | 663 → 660 |
+| XOM | 7.63% → 7.59% | 0.26 → 0.26 | -5.12% → -5.16% | 563 → 572 |
+| KO | 15.52% → 15.54% | 0.57 → 0.57 | -2.80% → -2.77% | 302 → 302 |
+| NVDA | 34.66% → 34.24% | 0.97 → 0.96 | -3.44% → -3.41% | 806 → 812 |
+
+After the change, all 96 exported runs are record-identical in Pyodide.
+`tests/test_strategy_determinism_rules.py` now fails on transcendental functions, `**` and
+`pow()` anywhere in `tessera/strategy`, so this class of drift is caught before export.
+
+### D50. In-sample / out-of-sample: one full run, metrics split at the boundary
+Decided: each strategy is run once over the whole window, and `metrics.period_metrics` slices
+that one run at the boundary (defaults: in-sample 2005-01-03 to 2014-12-31, out-of-sample
+2015-01-02 to 2024-12-31, adjustable in the UI). Out-of-sample returns are rebased at the
+boundary equity (the last portfolio row before the out-of-sample start), so the two periods chain
+exactly to the full-run return. Fills, turnover and costs are counted per period, and each run
+shows its warm-up length (bars flat while its state fills) so in-sample numbers aren't misread.
+Alternative: two separate runs per period, rejected because the out-of-sample run would spend its
+first bars warming up (a full year for ts_momentum) and would start flat instead of from the
+position the strategy actually held. The trade-off: positions and state carry across the
+boundary, so out-of-sample performance includes trades opened in-sample. Revisit for a
+walk-forward design with refits, which these fixed-default strategies don't need.
