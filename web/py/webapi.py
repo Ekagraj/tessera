@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from tessera.data.sources.csv_bars import to_epoch_ns
-from tessera.metrics.returns import accounting_residual, metrics_from_frames, monthly_returns
+from tessera.metrics.returns import (
+    accounting_residual,
+    metrics_from_frames,
+    monthly_returns,
+    period_metrics,
+)
 from tessera.runner.build import make_strategy, run_from_config
 from tessera.runner.config import RunConfig
 from tessera.runner.probe import ProbedStrategy
@@ -23,6 +28,43 @@ from tessera.runner.record_hash import CANONICAL_KINDS, record_hash
 from tessera.runner.recorder import MemoryRecorder
 
 DATA_DIR = "data"  # set to "/data" inside Pyodide
+DEFAULT_SPLIT = {"is_end": "2014-12-31", "oos_start": "2015-01-02"}
+
+
+def warmup_bars(strategy: str, params: dict[str, Any]) -> int:
+    """Bars at the start of a run on which the strategy cannot yet send an order (it is flat).
+
+    Read off each strategy's own state requirements; tests/test_webapi.py checks every value
+    against the bar of the first possible order on a series that triggers immediately.
+    """
+    if strategy == "ma_crossover":
+        return int(params["slow"]) - 1
+    if strategy == "reversal":
+        return 1
+    if strategy == "ts_momentum":
+        return int(params.get("lookback", 252))
+    if strategy == "rsi_reversion":
+        return int(params.get("period", 14))
+    if strategy == "vol_target":
+        return int(params.get("window", 20))
+    return 0  # buy_and_hold orders on its first bar
+
+
+def periods(
+    portfolio: Any, fills: Any, start: str, is_end: str, oos_start: str, end: str
+) -> dict[str, Any]:
+    """In-sample and out-of-sample metrics of one run, split at the boundary dates."""
+    return {
+        "split": {"start": start, "is_end": is_end, "oos_start": oos_start, "end": end},
+        "is": _clean(period_metrics(portfolio, fills, to_epoch_ns(start), to_epoch_ns(is_end))),
+        "oos": _clean(period_metrics(portfolio, fills, to_epoch_ns(oos_start), to_epoch_ns(end))),
+    }
+
+
+def _clean(metrics: dict[str, Any]) -> dict[str, Any]:
+    return {k: _num(float(v)) for k, v in metrics.items()}
+
+
 _last_probe: ProbedStrategy | None = None
 
 
@@ -69,8 +111,12 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         inner = make_strategy(config.strategy, config.params, config.initial_cash)
         strategy = _last_probe = ProbedStrategy(inner)
     run_from_config(config, mem, strategy=strategy)
-    metrics = metrics_from_frames(mem.frame("portfolio"), mem.frame("fill"))
+    portfolio, fills = mem.frame("portfolio"), mem.frame("fill")
+    metrics = metrics_from_frames(portfolio, fills)
     counts = {k: len(mem.records.get(k, [])) for k in CANONICAL_KINDS}
+    split = {**DEFAULT_SPLIT, **ui.get("split", {})}
+    bar_of = {r["ts"]: i for i, r in enumerate(mem.records.get("portfolio", []))}
+    orders = mem.records.get("order", [])
     return {
         "config": ui,
         "record_hash": record_hash(mem.records),
@@ -79,6 +125,11 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         "records": {k: columns(mem.records.get(k, [])) for k in CANONICAL_KINDS},
         "monthly": columns(monthly_returns(mem.frame("portfolio")).to_dict("records")),
         "n_snapshots": len(_last_probe.snapshots) if probe and _last_probe else 0,
+        "warmup_bars": warmup_bars(config.strategy, config.params),
+        "first_order_bar": bar_of[orders[0]["ts"]] if orders else None,
+        "periods": periods(
+            portfolio, fills, ui["start"], split["is_end"], split["oos_start"], ui["end"]
+        ),
     }
 
 
@@ -139,6 +190,19 @@ def snapshot_json(i: int) -> str:
             "orders": orders,
         }
     )
+
+
+def periods_json(portfolio_json: str, fills_json: str, split_json: str) -> str:
+    """Re-split an already-run run at new boundary dates (no re-run needed)."""
+    import pandas as pd
+
+    portfolio = pd.DataFrame(json.loads(portfolio_json))
+    portfolio["ts"] = portfolio["ts"].map(int)
+    fills = pd.DataFrame(json.loads(fills_json))
+    if len(fills):
+        fills["ts"] = fills["ts"].map(int)
+    s = json.loads(split_json)
+    return _dumps(periods(portfolio, fills, s["start"], s["is_end"], s["oos_start"], s["end"]))
 
 
 def accounting_json(portfolio_json: str, initial_cash: float) -> str:

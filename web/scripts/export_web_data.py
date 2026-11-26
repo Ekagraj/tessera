@@ -7,9 +7,11 @@ gitignored):
   web/public/data/csv/<SYM>.csv    the input bars, for in-browser re-runs
   web/public/py/bundle.zip         tessera/ + web/py + the reference harness, for Pyodide
 
-Runs: the README grid (ma_crossover 10/50 and reversal x six symbols x 0/5 bps,
-2005-01-03 to 2024-12-31) plus a buy-and-hold benchmark for each symbol and cost at
-target_frac 0.10 and 0.95, always passed explicitly. Every number the UI shows on first
+Runs: six strategy variants (ma_crossover 10/50, reversal, ts_momentum long/flat and
+long/short, rsi_reversion, vol_target, all at their fixed defaults) x six symbols x 0/5 bps,
+2005-01-03 to 2024-12-31, plus a buy-and-hold benchmark for each symbol and cost at
+target_frac 0.10 and 0.95, always passed explicitly. Each run carries in/out-of-sample metrics
+at the default split (2014-12-31 / 2015-01-02). Every number the UI shows on first
 paint comes from these files, i.e. from real program output.
 """
 
@@ -29,7 +31,16 @@ import webapi  # noqa: E402
 
 SYMBOLS = ["AAPL", "MSFT", "JPM", "XOM", "KO", "NVDA"]
 BASE = {"start": "2005-01-03", "end": "2024-12-31", "cash": 100_000.0, "seed": 0}
-STRATEGIES = [("ma_crossover", {"fast": 10, "slow": 50}), ("reversal", {})]
+# Params match the UI's defaults exactly, so the UI can recognise exported runs. All fixed a priori
+# (D49): never tuned on this data.
+STRATEGIES = [
+    ("ma_crossover", {"fast": 10, "slow": 50}),
+    ("reversal", {}),
+    ("ts_momentum", {"lookback": 252, "long_short": False}),
+    ("ts_momentum", {"lookback": 252, "long_short": True}),
+    ("rsi_reversion", {"period": 14, "entry": 30, "exit": 50}),
+    ("vol_target", {"window": 20, "target_vol": 0.15, "band": 0.1}),
+]
 BENCH_FRACS = [0.10, 0.95]
 
 
@@ -37,7 +48,8 @@ def run_id(ui: dict) -> str:
     bps = f"{ui['cost_bps']:g}"
     if ui["strategy"] == "buy_and_hold":
         return f"buy_and_hold-{ui['params']['target_frac']:g}-{ui['symbol']}-{bps}"
-    return f"{ui['strategy']}-{ui['symbol']}-{bps}"
+    ls = "-ls" if ui["params"].get("long_short") else ""
+    return f"{ui['strategy']}{ls}-{ui['symbol']}-{bps}"
 
 
 def configs() -> list[dict]:
@@ -74,10 +86,10 @@ def main() -> None:
         result = webapi.run(ui)
         rid = run_id(ui)
         (data / "runs" / f"{rid}.json").write_text(webapi._dumps(result))
-        index.append(
-            {k: result[k] for k in ("config", "record_hash", "record_counts", "metrics")}
-            | {"id": rid}
-        )
+        keys = ("config", "record_hash", "record_counts", "metrics", "periods", "warmup_bars")
+        index.append({k: result[k] for k in (*keys, "first_order_bar")} | {"id": rid})
+        first = result["first_order_bar"]
+        assert first is None or first >= result["warmup_bars"], (rid, first)
         print(f"{rid:32s} {result['record_hash'][:12]} rejects={result['record_counts']['reject']}")
     (data / "index.json").write_text(json.dumps(index, indent=1))
 
