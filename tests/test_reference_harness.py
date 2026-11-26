@@ -29,7 +29,7 @@ def _csv(tmp_path: Path, closes: list[float]) -> Path:
 
 def _fills(tmp_path: Path, mode: str) -> list[tuple[float, float]]:
     path = _csv(tmp_path, [10.0, 9.0, 11.0])
-    _, fills = run_naive(path, "X", 0, 2**62, "reversal", {}, 0.0, 100_000.0, mode)
+    fills = run_naive(path, "X", 0, 2**62, "reversal", {}, 0.0, 100_000.0, mode).fills
     return list(zip(fills["price"], fills["qty"], strict=True))
 
 
@@ -48,6 +48,26 @@ def test_reversal_tomorrow_close_uses_the_next_bar(tmp_path: Path) -> None:
     assert (p2, q2) == (9.0, pytest.approx(1_000.0 + 10_000 / 9))
 
 
+def test_run_stops_at_wipe_out(tmp_path: Path) -> None:
+    # cash 1000, target_frac 1.0 -> notional 1000. Closes 10, 20, 10, 20 in tomorrow mode:
+    # bar 0 knows 20 > 10 -> short 100 @ 10 (cash 2000). bar 1 knows 10 < 20 -> long
+    # 1000/20 = 50, so buy 150 @ 20 (cash -1000); equity = -1000 + 50 x 20 = 0 -> wiped out.
+    path = _csv(tmp_path, [10.0, 20.0, 10.0, 20.0])
+    params = {"target_frac": 1.0}
+    run = run_naive(path, "X", 0, 2**62, "reversal", params, 0.0, 1_000.0, "tomorrow_close")
+    assert run.wiped_out_ts == to_epoch_ns("2020-01-03")
+    assert run.portfolio["equity"].tolist() == pytest.approx([1_000.0, 0.0])
+    assert len(run.fills) == 2  # nothing traded after the wipe-out bar
+
+
+def test_same_close_never_wipes_out_on_real_data() -> None:
+    if not (ROOT / "data" / "AAPL.csv").exists():
+        pytest.skip("data/ not installed")
+    start, end = to_epoch_ns("2005-01-03"), to_epoch_ns("2024-12-31")
+    run = run_naive(ROOT / "data" / "AAPL.csv", "AAPL", start, end, "reversal", {}, 5.0, 1e5)
+    assert run.wiped_out_ts is None
+
+
 @pytest.mark.skipif(not (ROOT / "data" / "AAPL.csv").exists(), reason="data/ not installed")
 @pytest.mark.parametrize(
     "strategy,params", [("ma_crossover", {"fast": 10, "slow": 50}), ("reversal", {})]
@@ -59,9 +79,9 @@ def test_same_close_mode_trades_as_often_as_the_engine(strategy: str, params: di
         strategy, ["AAPL"], start, end, str(ROOT / "data"), 0, 100_000.0, params, cost_bps=5.0
     )
     run_from_config(config, mem)
-    _, fills = run_naive(
+    fills = run_naive(
         ROOT / "data" / "AAPL.csv", "AAPL", start, end, strategy, params, 5.0, 100_000.0
-    )
+    ).fills
     # Same signal, so the same number of trades; the engine's final-bar order never fills.
     engine_fills = len(mem.records["fill"])
     assert len(fills) - engine_fills in (0, 1)

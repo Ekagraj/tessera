@@ -14,12 +14,17 @@ to the real engine, clearly labeled. To isolate the timing difference it reads t
 held until exit) and `Reversal` (target +/- notional / close, ordered as a delta; a flat day
 keeps the position), with the same bps cost as `BpsCostModel`. It returns portfolio/fill
 frames shaped like engine records, so metrics come from `tessera.metrics`.
+
+The run **stops at the first bar where equity reaches zero or below** ("wiped out"). Tessera's
+1x leverage cap would reject the fills that take equity negative, so a harness that kept going
+would differ from the engine in more than fill timing. Rows after that bar are dropped and the
+wipe-out timestamp is reported.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -27,6 +32,12 @@ import pandas as pd
 from tessera.data.sources.csv_bars import CsvBarSource
 
 MODES = ("same_close", "tomorrow_close")
+
+
+class NaiveRun(NamedTuple):
+    portfolio: pd.DataFrame
+    fills: pd.DataFrame
+    wiped_out_ts: int | None  # first bar with equity <= 0, or None
 
 
 def target_shares(
@@ -61,8 +72,8 @@ def run_naive(
     cost_bps: float,
     initial_cash: float,
     mode: str = "same_close",
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (portfolio, fills) frames for the naive harness in the given mode."""
+) -> NaiveRun:
+    """Run the naive harness in the given mode; stops at a wipe-out (equity <= 0)."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     bars = list(CsvBarSource(csv_path, symbol, start_ts, end_ts).events())
@@ -78,6 +89,13 @@ def run_naive(
     cost = trade.abs() * close * cost_bps * 1e-4
     cash = initial_cash - (trade * close).cumsum() - cost.cumsum()
     portfolio = pd.DataFrame({"ts": df["ts"], "equity": cash + qty * close})
+    wiped = portfolio.index[portfolio["equity"] <= 0]
+    wiped_out_ts = None
+    if len(wiped):
+        end = wiped[0]  # keep the wipe-out bar itself, drop everything after it
+        wiped_out_ts = int(portfolio["ts"].iloc[end])
+        portfolio, trade, close, cost = (x.iloc[: end + 1] for x in (portfolio, trade, close, cost))
+        df = df.iloc[: end + 1]
     traded = trade != 0
     fills = pd.DataFrame(
         {
@@ -87,4 +105,4 @@ def run_naive(
             "cost": cost[traded],
         }
     ).reset_index(drop=True)
-    return portfolio, fills
+    return NaiveRun(portfolio, fills, wiped_out_ts)

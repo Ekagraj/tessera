@@ -183,7 +183,7 @@ def naive_json(ui_json: str, mode: str = "same_close") -> str:
 
     ui = json.loads(ui_json)
     config = to_config(ui)
-    portfolio, fills = run_naive(
+    portfolio, fills, wiped_out_ts = run_naive(
         Path(DATA_DIR) / f"{ui['symbol']}.csv",
         ui["symbol"],
         config.start_ts,
@@ -198,6 +198,7 @@ def naive_json(ui_json: str, mode: str = "same_close") -> str:
     return _dumps(
         {
             "mode": mode,
+            "wiped_out_ts": None if wiped_out_ts is None else str(wiped_out_ts),
             "metrics": {k: _num(float(v)) for k, v in metrics.items()},
             "portfolio": columns(portfolio.to_dict("records")),
         }
