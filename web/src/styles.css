@@ -175,6 +175,13 @@ td.num { white-space: nowrap; }
 .verdict { margin: 10px 12px 4px; font-size: 13px; }
 table.split-table th.grp { text-align: center; border-left: 1px solid var(--line); }
 table.split-table .gstart { border-left: 1px solid var(--line); }
-table.split-table { min-width: 1280px; }
-table.split-table td.runname { white-space: nowrap; text-align: left; }
-table.split-table td.warmup { white-space: nowrap; text-align: left; }
+/* in/out-of-sample table: compact cells; rank + run name stay pinned while the periods scroll */
+table.split-table { font-size: 11px; }
+table.split-table th, table.split-table td { padding: 5px 6px; }
+table.split-table td.runname, table.split-table td.warmup { white-space: nowrap; text-align: left; }
+table.split-table .stick1, table.split-table .stick2 { position: sticky; z-index: 1; background: var(--panel); }
+table.split-table th.stick1, table.split-table th.stick2 { background: var(--raised); z-index: 2; }
+table.split-table .stick1 { left: 0; min-width: 36px; }
+table.split-table .stick2 { left: 36px; box-shadow: 1px 0 0 var(--line); }
+tr.bench td { color: var(--muted); }
+tr.bench td.num { opacity: .85; }

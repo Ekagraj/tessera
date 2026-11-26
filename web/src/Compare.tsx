@@ -14,9 +14,11 @@ import { call, pyStatus, ready } from "./py";
 import { useSignal } from "./signal";
 import { T } from "./tokens";
 
-interface Slot { key: string; cfg: UiConfig; color: string; bench: boolean }
+interface Slot { key: string; cfg: UiConfig; color: string; bench: boolean; dash?: number[] }
 type Mode = "strategies" | "symbols";
-const PALETTE = [T.strat, T.cyan, T.lime, T.pink, T.orange, T.lavender];
+// ma_crossover, reversal, ts_momentum, ts_momentum (L/S), rsi_reversion, vol_target (or the six
+// symbols). The L/S variant and the benchmarks are also dashed, so colour is never the only cue.
+const PALETTE = [T.okOrange, T.okSky, T.okGreen, T.okPurple, T.okVermillion, T.okYellow];
 
 function strategySlots(base: UiConfig): Slot[] {
   const variants: UiConfig[] = [
@@ -28,9 +30,9 @@ function strategySlots(base: UiConfig): Slot[] {
     { ...base, strategy: "vol_target", params: { ...STRATEGY_PARAMS.vol_target } },
   ];
   return [
-    ...variants.map((cfg, i) => ({ key: strategyLabel(cfg), cfg, color: PALETTE[i], bench: false })),
-    { key: "bh10", cfg: benchConfig(base, 0.1), color: T.bench, bench: true },
-    { key: "bh95", cfg: benchConfig(base, 0.95), color: T.pale, bench: true },
+    ...variants.map((cfg, i) => ({ key: strategyLabel(cfg), cfg, color: PALETTE[i], bench: false, dash: cfg.params.long_short ? [6, 4] : undefined })),
+    { key: "bh10", cfg: benchConfig(base, 0.1), color: T.bench, bench: true, dash: [2, 3] },
+    { key: "bh95", cfg: benchConfig(base, 0.95), color: T.pale, bench: true, dash: [2, 3] },
   ];
 }
 
@@ -45,7 +47,7 @@ function symbolSlots(base: UiConfig, strategy: string): Slot[] {
 
 const label = (s: Slot, mode: Mode) => (mode === "symbols" ? s.cfg.symbol : strategyLabel(s.cfg));
 
-export function Compare({ config, index }: { config: UiConfig; index: IndexEntry[] | null }) {
+export function Compare({ config, index, onSummary }: { config: UiConfig; index: IndexEntry[] | null; onSummary: (s: string) => void }) {
   const py = useSignal(pyStatus);
   const [mode, setMode] = useState<Mode>("strategies");
   const [oneStrategy, setOneStrategy] = useState("vol_target");
@@ -54,7 +56,14 @@ export function Compare({ config, index }: { config: UiConfig; index: IndexEntry
   const slots = useMemo(() => (mode === "strategies" ? strategySlots(base) : symbolSlots(base, oneStrategy)), [baseKey, mode, oneStrategy]);
   // Benchmarks are opt-in: a buy & hold at full size dwarfs the 10%-sized strategies on the chart.
   const [off, setOff] = useState<Record<string, boolean>>({ bh10: true, bh95: true });
-  const active = slots.filter((s) => mode === "symbols" || !off[s.key]);
+  // Checkboxes control the chart only; both tables always show every slot, benchmarks included.
+  const active = slots;
+  const onChart = (s: Slot) => mode === "symbols" || !off[s.key];
+  useEffect(() => {
+    onSummary(mode === "strategies"
+      ? `Compare · ${config.symbol} · 6 strategies + 2 benchmarks · ${config.cost_bps} bps`
+      : `Compare · ${oneStrategy === "ts_momentum_ls" ? "ts_momentum (L/S)" : oneStrategy} · 6 symbols · ${config.cost_bps} bps`);
+  }, [mode, oneStrategy, config.symbol, config.cost_bps]);
 
   const [runs, setRuns] = useState<Record<string, RunResult>>({});
   const [status, setStatus] = useState("");
@@ -106,10 +115,11 @@ export function Compare({ config, index }: { config: UiConfig; index: IndexEntry
   };
 
   const shown = active.filter((s) => runs[runKey(s)]);
+  const plotted = shown.filter(onChart);
   const chart = useMemo(() => {
-    if (!shown.length) return null;
-    const ts = runs[runKey(shown[0])].records.portfolio.ts as string[];
-    const series = shown.map((s) => {
+    if (!plotted.length) return null;
+    const ts = runs[runKey(plotted[0])].records.portfolio.ts as string[];
+    const series = plotted.map((s) => {
       const r = runs[runKey(s)];
       const m = new Map((r.records.portfolio.ts as string[]).map((t, i) => [t, i]));
       const e = col(r.records.portfolio, "equity");
@@ -117,10 +127,10 @@ export function Compare({ config, index }: { config: UiConfig; index: IndexEntry
     });
     return {
       data: [ts.map(tsToSec), ...series] as uPlot.AlignedData,
-      series: shown.map((s) => ({ label: label(s, mode), stroke: s.color, width: s.bench ? 1.5 : 2 })) as uPlot.Series[],
+      series: plotted.map((s) => ({ label: label(s, mode), stroke: s.color, width: s.bench ? 1.5 : 2, dash: s.dash })) as uPlot.Series[],
       boundary: new Date(`${split.oos_start}T21:00:00Z`).getTime() / 1000,
     };
-  }, [shown.map(runKey).join("|"), runs, split.oos_start]);
+  }, [plotted.map(runKey).join("|"), runs, split.oos_start]);
 
   return (
     <>
@@ -132,11 +142,12 @@ export function Compare({ config, index }: { config: UiConfig; index: IndexEntry
           <button role="tab" class="ltab" aria-selected={mode === "symbols"} onClick={() => setMode("symbols")}>One strategy, all six symbols</button>
         </div>
         {mode === "strategies" ? (
-          <div class="toggles" role="group" aria-label="Runs to compare">
+          <div class="toggles" role="group" aria-label="Runs shown on the chart (tables always show all)">
             {slots.map((s) => (
               <label class="toggle"><input type="checkbox" checked={!off[s.key]} onChange={() => setOff({ ...off, [s.key]: !off[s.key] })} />
-                <i class="sw" style={{ background: s.color }} />{strategyLabel(s.cfg)}{s.bench ? " (benchmark)" : ""}</label>
+                <i class={`sw ${s.dash ? "dashed" : ""}`} style={s.dash ? { borderColor: s.color } : { background: s.color }} />{strategyLabel(s.cfg)}{s.bench ? " (benchmark)" : ""}</label>
             ))}
+            <span class="muted small">Chart only; the tables always list every run.</span>
           </div>
         ) : (
           <label class="f inline"><span>Strategy</span>
@@ -198,8 +209,8 @@ function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResu
     const ts = r.records.portfolio.ts as string[];
     const first = r.first_order_bar;
     const n = r.warmup_bars ?? 0;
-    const flat = n === 0 ? "no warm-up" : `flat ${n} bar${n === 1 ? "" : "s"}`;
-    return `${flat} · first order ${first != null ? dateOf(ts[first]) : "none"}`;
+    const flat = n === 0 ? "none" : `${n} bar${n === 1 ? "" : "s"}`;
+    return `${flat} · 1st order ${first != null ? dateOf(ts[first]) : "none"}`;
   };
   return (
     <section class="panel">
@@ -214,7 +225,7 @@ function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResu
       <div class="scroll">
         <table class="split-table">
           <thead>
-            <tr><th rowSpan={2}>IS rank</th><th rowSpan={2}>Run (independent)</th><th rowSpan={2}>Warm-up</th>
+            <tr><th rowSpan={2} class="stick1">IS rank</th><th rowSpan={2} class="stick2">Run (independent)</th><th rowSpan={2}>Warm-up</th>
               <th colSpan={PERIOD_COLS.length} class="grp">In-sample</th><th colSpan={PERIOD_COLS.length} class="grp">Out-of-sample</th><th rowSpan={2}>OOS rank</th></tr>
             <tr>{[...PERIOD_COLS, ...PERIOD_COLS].map(([, l], i) => <th class={i === PERIOD_COLS.length ? "gstart" : ""}>{l}</th>)}</tr>
           </thead>
@@ -222,9 +233,9 @@ function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResu
             {[...order, ...p.slots.filter((s) => s.bench)].map((s) => {
               const pr = per.get(s)!;
               return (
-                <tr>
-                  <td class="num">{s.bench ? "–" : isRank.get(s)}</td>
-                  <td class="runname"><i class="sw" style={{ background: s.color }} />{label(s, p.mode)}{s.bench ? " (benchmark)" : ""}</td>
+                <tr class={s.bench ? "bench" : ""}>
+                  <td class="num stick1">{s.bench ? "–" : isRank.get(s)}</td>
+                  <td class="runname stick2"><i class="sw" style={{ background: s.color }} />{label(s, p.mode)}{s.bench ? " (benchmark)" : ""}</td>
                   <td class="muted small warmup">{warm(s)}</td>
                   {PERIOD_COLS.map(([k, , f]) => <td class="num">{f(pr.is[k])}</td>)}
                   {PERIOD_COLS.map(([k, , f], i) => <td class={`num ${i === 0 ? "gstart" : ""}`}>{f(pr.oos[k])}</td>)}
@@ -254,10 +265,11 @@ const FULL_COLS: [string, string, (x: number | null) => string][] = [
 function FullTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResult>; runKey: (s: Slot) => string }) {
   const [sort, setSort] = useState({ key: "sharpe", desc: true });
   const m = (s: Slot) => p.runs[p.runKey(s)].metrics;
-  const rows = [...p.slots].sort((a, b) => {
+  const sorted = p.slots.filter((s) => !s.bench).sort((a, b) => {
     const x = m(a)[sort.key] ?? -Infinity, y = m(b)[sort.key] ?? -Infinity;
     return sort.desc ? y - x : x - y;
   });
+  const rows = [...sorted, ...p.slots.filter((s) => s.bench)]; // benchmarks: always shown, never sorted in
   return (
     <section class="panel">
       <div class="ph"><span class="tab">Full period</span><span class="muted small">click a column to sort</span></div>
@@ -276,8 +288,8 @@ function FullTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResul
             {rows.map((s) => {
               const r = p.runs[p.runKey(s)];
               return (
-                <tr>
-                  <td><i class="sw" style={{ background: s.color }} />{label(s, p.mode)}{s.bench ? " (benchmark)" : ""}</td>
+                <tr class={s.bench ? "bench" : ""}>
+                  <td class="runname"><i class="sw" style={{ background: s.color }} />{label(s, p.mode)}{s.bench ? " (benchmark)" : ""}</td>
                   {FULL_COLS.map(([k, , f]) => <td class="num">{f(r.metrics[k])}</td>)}
                   <td class="num">{r.record_counts.reject}</td>
                   <td><Spark values={col(r.records.portfolio, "equity")} color={s.color} /></td>

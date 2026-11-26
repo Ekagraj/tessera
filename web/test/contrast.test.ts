@@ -15,7 +15,7 @@ describe("WCAG contrast of the design tokens", () => {
     expect(ratio(rgb(T[k]), rgb(T.panel))).toBeGreaterThanOrEqual(4.5);
     expect(ratio(rgb(T[k]), rgb(T.bg))).toBeGreaterThanOrEqual(4.5);
   });
-  it.each(["strat", "bench", "naive", "gain", "loss", "cyan", "pale", "lime", "pink", "orange", "lavender"] as const)("%s chart line >= 3:1 on panel", (k) => {
+  it.each(["strat", "bench", "naive", "gain", "loss", "pale", "okOrange", "okSky", "okGreen", "okPurple", "okVermillion", "okYellow"] as const)("%s chart line >= 3:1 on panel", (k) => {
     expect(ratio(rgb(T[k]), rgb(T.panel))).toBeGreaterThanOrEqual(3);
   });
   it("primary text stays >= 4.5:1 on every gain/loss tint up to the max alpha", () => {
@@ -25,6 +25,10 @@ describe("WCAG contrast of the design tokens", () => {
       }
     }
   });
+  it.each(["okOrange", "okSky", "okGreen", "okPurple", "okVermillion", "okYellow", "bench", "pale"] as const)(
+    "edge-tag text (bg colour) on %s >= 4.5:1", (k) => {
+      expect(ratio(rgb(T.bg), rgb(T[k]))).toBeGreaterThanOrEqual(4.5);
+    });
   it("the tint cap is load-bearing: gain at alpha 0.6 would fail", () => {
     expect(ratio(rgb(T.text), mix(T.gain, T.panel, 0.6))).toBeLessThan(4.5);
   });

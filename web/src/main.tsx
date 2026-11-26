@@ -36,6 +36,7 @@ function App() {
   const [status, setStatus] = useState<string>("Loading runs");
   const [snapshots, setSnapshots] = useState(0);
   const py = useSignal(pyStatus);
+  const [compareSummary, setCompareSummary] = useState("Compare");
 
   useEffect(() => {
     const f = () => setPage(route());
@@ -87,17 +88,17 @@ function App() {
           ))}
         </nav>
         <span class="spacer" />
-        <span class="runchip num">{config.symbol} · {strategyLabel(config)} · {config.cost_bps} bps</span>
+        <span class="runchip num">{page === "compare" ? compareSummary : `${config.symbol} · ${strategyLabel(config)} · ${config.cost_bps} bps`}</span>
         <span class={`pill ${py.state}`} role="status" title="Python runtime (Pyodide) status">
           {py.state === "ready" ? `Python ready${py.bootMs ? ` · ${(py.bootMs / 1000).toFixed(1)}s` : ""}` : py.state === "error" ? "Python failed" : `⧗ ${py.text}`}
         </span>
       </header>
       <div class={`shell ${page === "run" ? "" : page === "lab" || page === "compare" ? "norail" : "solo"}`}>
-        {page !== "caught" && <ConfigPanel config={config} setConfig={setConfig} benchOpt={benchOpt} setBenchOpt={setBenchOpt} />}
+        {page !== "caught" && <ConfigPanel config={config} setConfig={setConfig} benchOpt={benchOpt} setBenchOpt={setBenchOpt} compare={page === "compare"} />}
         <main>
           {page === "caught" && <Caught />}
           {page === "lab" && <Lab config={config} />}
-          {page === "compare" && <Compare config={config} index={index} />}
+          {page === "compare" && <Compare config={config} index={index} onSummary={setCompareSummary} />}
           {page === "run" && (
             <>
               {status === "custom" ? (
@@ -124,29 +125,29 @@ function App() {
   );
 }
 
-function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; benchOpt: string; setBenchOpt: (v: "same" | "headroom") => void }) {
+function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; benchOpt: string; setBenchOpt: (v: "same" | "headroom") => void; compare: boolean }) {
   const c = p.config;
   const set = (patch: Partial<UiConfig>) => p.setConfig({ ...c, ...patch });
   const n = (v: string) => Number(v);
   return (
     <aside class="left" aria-label="Run configuration">
-      <div class="sect">Config</div>
-      <label class="f"><span>Strategy</span>
+      <div class="sect">{p.compare ? "Shared by every run" : "Config"}</div>
+      {!p.compare && <label class="f"><span>Strategy</span>
         <select value={c.strategy} onChange={(e) => { const s = (e.target as HTMLSelectElement).value; set({ strategy: s, params: { ...STRATEGY_PARAMS[s] } }); }}>
           {Object.keys(STRATEGY_PARAMS).map((s) => <option value={s}>{s}</option>)}
-        </select></label>
+        </select></label>}
       <label class="f"><span>Symbol</span>
         <select value={c.symbol} onChange={(e) => set({ symbol: (e.target as HTMLSelectElement).value })}>
           {SYMBOLS.map((s) => <option>{s}</option>)}
         </select></label>
-      {Object.keys(c.params).map((k) =>
+      {!p.compare && Object.keys(c.params).map((k) =>
         typeof c.params[k] === "boolean" ? (
           <label class="toggle f"><input type="checkbox" checked={Boolean(c.params[k])} onChange={() => set({ params: { ...c.params, [k]: !c.params[k] } })} /> {k}</label>
         ) : (
           <label class="f"><span>{k}</span>
             <input type="number" step="any" value={Number(c.params[k])} onChange={(e) => set({ params: { ...c.params, [k]: n((e.target as HTMLInputElement).value) } })} /></label>
         ))}
-      {JSON.stringify(c.params) !== JSON.stringify(STRATEGY_PARAMS[c.strategy]) && (
+      {!p.compare && JSON.stringify(c.params) !== JSON.stringify(STRATEGY_PARAMS[c.strategy]) && (
         <p class="muted small warn">Changed from the fixed defaults (D49). This runs live, and its in/out-of-sample split is no longer a clean out-of-sample test.</p>
       )}
       <label class="f"><span>Cost (bps)</span>
@@ -157,6 +158,7 @@ function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; be
         <input type="date" value={c.end} onChange={(e) => set({ end: (e.target as HTMLInputElement).value })} /></label>
       <label class="f"><span>Cash</span>
         <input type="number" min={1} value={c.cash} onChange={(e) => set({ cash: n((e.target as HTMLInputElement).value) })} /></label>
+      {!p.compare && <>
       <label class="f"><span>Seed</span>
         <input type="number" value={c.seed} onChange={(e) => set({ seed: n((e.target as HTMLInputElement).value) })} /></label>
       <div class="sect">Benchmark</div>
@@ -168,6 +170,7 @@ function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; be
       <p class="muted small" title="Sized at the prior close, filled at the next open: if that open is more than 1/0.95 − 1 above the prior close (less with costs), the entry exceeds the 1× leverage cap and is rejected.">
         95% can still be rejected by the 1× cap on a gap-up first open. The reject count is read from every benchmark run.
       </p>
+      </>}
       <p class="muted small">Pre-computed: all six strategy variants and both benchmarks × six symbols × 0/5 bps over the default window, at their fixed defaults. Anything else runs live in your browser.</p>
     </aside>
   );

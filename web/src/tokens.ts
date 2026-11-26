@@ -12,13 +12,15 @@ export const T = {
   naive: "#A78BFA",
   gain: "#3FB68B",
   loss: "#E5484D",
-  // Extra line colours for the Compare view only.
-  cyan: "#5AB8E6",
+  // Compare view lines: Okabe-Ito colours (designed to stay distinguishable with colour-vision
+  // deficiencies); Okabe blue #0072B2 is left out because dark tag text on it is < 4.5:1.
+  okOrange: "#E69F00",
+  okSky: "#56B4E9",
+  okGreen: "#009E73",
+  okPurple: "#CC79A7",
+  okVermillion: "#D55E00",
+  okYellow: "#F0E442",
   pale: "#C9D1DC",
-  lime: "#9BD96A",
-  pink: "#E58AC8",
-  orange: "#F08C4A",
-  lavender: "#B9A4F5",
 } as const;
 
 /** Max alpha for gain/loss tints behind text (contrast-checked in test/contrast.test.ts). */
