@@ -7,15 +7,22 @@ importable) in a subprocess and runs a full backtest plus metrics.
 
 from __future__ import annotations
 
+import hashlib
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from tessera.data.sources.csv_bars import to_epoch_ns
-from tessera.runner.build import make_strategy
+from tessera.metrics.returns import accounting_residual, compute_metrics, metrics_from_frames
+from tessera.runner.build import make_strategy, run_from_config
 from tessera.runner.cli import app
 from tessera.runner.config import RunConfig
+from tessera.runner.probe import ProbedStrategy
+from tessera.runner.record_hash import record_hash, serialize
+from tessera.runner.recorder import MemoryRecorder, MultiRecorder, ParquetRecorder
 from tessera.strategy.examples.buy_and_hold import BuyAndHold
 
 REPO = Path(__file__).resolve().parents[1]
@@ -55,3 +62,110 @@ def test_cli_rejects_bad_strategy_before_creating_a_run_dir(tmp_path: Path) -> N
     result = CliRunner().invoke(app, ["run", "--strategy", "buy_and_hold", "--out", str(tmp_path)])
     assert result.exit_code != 0
     assert not any(tmp_path.iterdir())
+
+
+# --- MemoryRecorder + metrics_from_frames -------------------------------------------
+
+
+@needs_data
+def test_memory_records_give_identical_metrics_to_parquet(tmp_path: Path) -> None:
+    mem, pq = MemoryRecorder(), ParquetRecorder(tmp_path / "run")
+    run_from_config(_config(), MultiRecorder(mem, pq))
+    pq.close()
+    from_disk = compute_metrics(tmp_path / "run")
+    from_mem = metrics_from_frames(mem.frame("portfolio"), mem.frame("fill"))
+    assert from_mem.keys() == from_disk.keys()
+    for key in from_disk:  # bit-identical, NaN-aware
+        assert float(from_mem[key]).hex() == float(from_disk[key]).hex(), key
+
+
+@needs_data
+def test_accounting_residual_is_tiny_on_a_real_run() -> None:
+    mem = MemoryRecorder()
+    run_from_config(_config(), mem)
+    resid = accounting_residual(mem.frame("portfolio"), 100_000.0)
+    assert len(resid) > 0
+    assert resid.abs().max() <= 1e-6 * 100_000.0
+
+
+# --- record_hash --------------------------------------------------------------------
+
+
+def test_record_hash_canonical_serialization_matches_spec() -> None:
+    records = {"fill": [{"ts": 1, "price": 1.5, "tag": "x", "limit_price": None, "ok": True}]}
+    expected = (
+        "#fill\n"
+        '{"limit_price":null,"ok":true,"price":"0x1.8000000000000p+0","tag":"x","ts":1}\n'
+        "#order\n#portfolio\n#reject\n"
+    )
+    assert serialize(records) == expected
+    assert record_hash(records) == hashlib.sha256(expected.encode("utf-8")).hexdigest()
+
+
+def test_record_hash_distinguishes_int_from_float_and_rejects_unknown_types() -> None:
+    assert record_hash({"portfolio": [{"x": 0}]}) != record_hash({"portfolio": [{"x": 0.0}]})
+    with pytest.raises(TypeError):
+        record_hash({"fill": [{"x": object()}]})
+
+
+# --- probe --------------------------------------------------------------------------
+
+
+@needs_data
+def test_probe_does_not_change_records() -> None:
+    plain, probed_rec = MemoryRecorder(), MemoryRecorder()
+    run_from_config(_config(), plain)
+    probe = ProbedStrategy(make_strategy("ma_crossover", {"fast": 10, "slow": 50}, 100_000.0))
+    run_from_config(_config(), probed_rec, strategy=probe)
+    assert record_hash(probed_rec.records) == record_hash(plain.records)
+    assert len(probe.snapshots) == len(plain.records["portfolio"])  # one per event
+    assert sum(len(s["orders"]) for s in probe.snapshots) == len(plain.records["order"])
+
+
+@needs_data
+def test_probe_snapshots_are_copies_not_references() -> None:
+    inner = make_strategy("ma_crossover", {"fast": 10, "slow": 50}, 100_000.0)
+    probe = ProbedStrategy(inner)
+    run_from_config(_config(), MemoryRecorder(), strategy=probe)
+    snap = probe.snapshots[60]
+    before = list(snap["state"]["_slow"])
+    assert isinstance(snap["state"]["_slow"], list)
+    assert before != list(inner._slow)  # the live buffer moved on; the snapshot did not
+    inner._slow.clear()
+    assert snap["state"]["_slow"] == before
+
+
+# --- the Pyodide condition ----------------------------------------------------------
+
+_BLOCKED_SCRIPT = """
+import sys
+sys.modules["pyarrow"] = None
+sys.modules["typer"] = None
+from tessera.data.sources.csv_bars import to_epoch_ns
+from tessera.metrics.returns import metrics_from_frames
+from tessera.runner.build import run_from_config
+from tessera.runner.config import RunConfig
+from tessera.runner.probe import ProbedStrategy
+from tessera.runner.record_hash import record_hash
+from tessera.runner.recorder import MemoryRecorder
+cfg = RunConfig(strategy="ma_crossover", symbols=["AAPL"], start_ts=to_epoch_ns("2005-01-03"),
+                end_ts=to_epoch_ns("2024-12-31"), data_source=sys.argv[1], seed=0,
+                initial_cash=100_000.0, params={"fast": 10, "slow": 50}, cost_bps=5.0)
+mem = MemoryRecorder()
+run_from_config(cfg, mem)
+m = metrics_from_frames(mem.frame("portfolio"), mem.frame("fill"))
+assert m["n_trades"] > 0 and m["n_periods"] > 0, m
+print(record_hash(mem.records))
+"""
+
+
+@needs_data
+def test_runs_with_typer_and_pyarrow_blocked() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", _BLOCKED_SCRIPT, str(DATA)],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.strip()) == 64

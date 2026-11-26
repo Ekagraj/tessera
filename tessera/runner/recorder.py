@@ -9,6 +9,8 @@ from runner). These implement it (ARCHITECTURE seam 6):
   ample for daily-bar runs.
 - `NullRecorder` drops everything — for fast benchmark runs.
 - `MultiRecorder` fans a record stream out to several recorders at once.
+- `MemoryRecorder` keeps records in memory, by kind, in emission order. It is the browser's
+  recorder (no filesystem parquet there) and the input to `record_hash`.
 """
 
 from __future__ import annotations
@@ -51,6 +53,23 @@ class MultiRecorder:
     def close(self) -> None:
         for recorder in self._recorders:
             recorder.close()
+
+
+class MemoryRecorder:
+    """Keeps every record in memory: `records[kind]` is a list of payload copies in order."""
+
+    def __init__(self) -> None:
+        self.records: dict[str, list[dict[str, Any]]] = {}
+
+    def record(self, kind: str, payload: dict[str, Any]) -> None:
+        self.records.setdefault(kind, []).append(dict(payload))
+
+    def frame(self, kind: str) -> pd.DataFrame:
+        """One kind's records as a DataFrame (empty if none were emitted)."""
+        return pd.DataFrame(self.records.get(kind, []))
+
+    def close(self) -> None:
+        pass
 
 
 class ParquetRecorder:

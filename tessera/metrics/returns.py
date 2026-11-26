@@ -1,9 +1,10 @@
 """Owns performance metrics computed from a run directory (never from the engine).
 
-Everything here reads the parquet the engine wrote — `portfolio.parquet` for the equity
-curve and `fills.parquet` for trade-based stats — and derives metrics after the fact
-(ARCHITECTURE seam 8). That means new metrics are new functions over the same records,
-and old runs can be re-measured without re-running them.
+Everything here reads the records the engine wrote — `portfolio` for the equity curve and
+`fill` for trade-based stats — and derives metrics after the fact (ARCHITECTURE seam 8).
+`compute_metrics` reads them from a run directory's parquet; `metrics_from_frames` takes
+them as DataFrames already in memory (the browser path, which has no parquet). New metrics
+are new functions over the same records, and old runs can be re-measured without re-running.
 
 Daily bars are annualised with 252 trading days; the Sharpe assumes a zero risk-free rate
 and independent, identically-distributed period returns.
@@ -55,8 +56,14 @@ def rolling_sharpe(
 
 def compute_metrics(run_dir: str | Path, periods_per_year: int = TRADING_DAYS) -> dict[str, float]:
     """Compute the headline metrics for a completed run directory."""
-    equity = equity_curve(load_portfolio(run_dir))
-    fills = load_fills(run_dir)
+    return metrics_from_frames(load_portfolio(run_dir), load_fills(run_dir), periods_per_year)
+
+
+def metrics_from_frames(
+    portfolio: pd.DataFrame, fills: pd.DataFrame, periods_per_year: int = TRADING_DAYS
+) -> dict[str, float]:
+    """Compute the headline metrics from portfolio and fill records held in memory."""
+    equity = equity_curve(portfolio)
     rets = period_returns(equity)
     dd = drawdown_series(equity)
 
@@ -106,3 +113,14 @@ def compute_metrics(run_dir: str | Path, periods_per_year: int = TRADING_DAYS) -
         "n_periods": float(n),
         "n_trades": float(len(fills)),
     }
+
+
+def accounting_residual(portfolio: pd.DataFrame, initial_cash: float) -> pd.Series:
+    """Per-timestamp `realized + unrealized - (equity - initial_cash)`; ~0 if the books tie.
+
+    Computed only from the portfolio records, so it checks what the engine wrote rather than
+    re-deriving it. Fees are booked as realized PnL, which is why the identity includes them.
+    """
+    resid = portfolio["realized_pnl"] + portfolio["unrealized_pnl"]
+    resid = resid - (portfolio["equity"] - initial_cash)
+    return pd.Series(resid.to_numpy(dtype=float), index=portfolio["ts"], name="residual")
