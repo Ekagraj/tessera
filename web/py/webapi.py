@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from tessera.data.sources.csv_bars import to_epoch_ns
-from tessera.metrics.returns import accounting_residual, metrics_from_frames
+from tessera.metrics.returns import accounting_residual, metrics_from_frames, monthly_returns
 from tessera.runner.build import make_strategy, run_from_config
 from tessera.runner.config import RunConfig
 from tessera.runner.probe import ProbedStrategy
@@ -77,8 +77,30 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         "metrics": {k: _num(float(v)) for k, v in metrics.items()},
         "record_counts": counts,
         "records": {k: columns(mem.records.get(k, [])) for k in CANONICAL_KINDS},
+        "monthly": columns(monthly_returns(mem.frame("portfolio")).to_dict("records")),
         "n_snapshots": len(_last_probe.snapshots) if probe and _last_probe else 0,
     }
+
+
+def sweep_json(ui_json: str, bench_json: str, levels_json: str) -> str:
+    """Run the strategy and its benchmark at each tested cost level. Returns, per level, both
+    metric sets and the strategy's equity (for the fan); nothing is interpolated."""
+    ui, bench = json.loads(ui_json), json.loads(bench_json)
+    out = []
+    for bps in json.loads(levels_json):
+        s = run({**ui, "cost_bps": bps})
+        b = run({**bench, "cost_bps": bps})
+        out.append(
+            {
+                "bps": bps,
+                "metrics": s["metrics"],
+                "bench_metrics": b["metrics"],
+                "bench_rejects": b["record_counts"]["reject"],
+                "ts": s["records"]["portfolio"]["ts"],
+                "equity": s["records"]["portfolio"]["equity"],
+            }
+        )
+    return _dumps(out)
 
 
 def run_json(ui_json: str, probe: bool = False) -> str:

@@ -45,3 +45,31 @@ describe("KPI delta semantics", () => {
     expect(KPIS.filter((k) => k.good).map((k) => k.key).sort()).toEqual(["annualized_return", "max_drawdown", "sharpe"]);
   });
 });
+
+describe("cost bracket (tested levels only, never interpolated)", async () => {
+  const { costBracket, tintAlpha, monthStartIndex } = await import("../src/data");
+  it("brackets a sign change between adjacent tested levels", () => {
+    expect(costBracket([{ bps: 0, diff: 0.01 }, { bps: 5, diff: 0.002 }, { bps: 10, diff: -0.003 }, { bps: 20, diff: -0.01 }]))
+      .toEqual({ kind: "between", lo: 5, hi: 10 });
+  });
+  it("reports an exact tested level", () => {
+    expect(costBracket([{ bps: 0, diff: 0.01 }, { bps: 5, diff: 0 }])).toEqual({ kind: "at", bps: 5 });
+  });
+  it("says no crossover in range, and which side", () => {
+    expect(costBracket([{ bps: 0, diff: -0.1 }, { bps: 20, diff: -0.2 }])).toEqual({ kind: "none", lo: 0, hi: 20, above: false });
+  });
+  it("skips levels with no result", () => {
+    expect(costBracket([{ bps: 0, diff: 0.1 }, { bps: 2, diff: null }, { bps: 5, diff: -0.1 }])).toEqual({ kind: "between", lo: 0, hi: 5 });
+    expect(costBracket([])).toEqual({ kind: "unknown" });
+  });
+  it("tints scale with magnitude and never exceed the cap", () => {
+    expect(tintAlpha(0.05, 0.1, 0.5)).toBe(0.25);
+    expect(tintAlpha(-0.2, 0.1, 0.5)).toBe(0.5);
+    expect(tintAlpha(NaN, 0.1, 0.5)).toBe(0);
+  });
+  it("finds the first event of a month", () => {
+    const ts = ["1135890000000000000", "1136235600000000000"]; // 2005-12-29, 2006-01-02
+    expect(monthStartIndex(ts, 2006, 1)).toBe(1);
+    expect(monthStartIndex(ts, 2007, 1)).toBe(-1);
+  });
+});

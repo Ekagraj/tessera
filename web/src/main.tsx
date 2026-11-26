@@ -109,7 +109,7 @@ function App() {
               {run && (
                 <>
                   <p class="muted small">Showing {run.config.symbol} · {run.config.strategy} · {run.config.cost_bps} bps · {run.config.start} → {run.config.end}{source ? ` · ${source}` : ""}.</p>
-                  <RunView run={run} bench={bench} benchLabel={benchLabel} benchNote={benchNote} snapshotsReady={snapshots} />
+                  <RunView run={run} bench={bench} benchLabel={benchLabel} benchNote={benchNote} benchCfg={bcfg} snapshotsReady={snapshots} />
                 </>
               )}
             </>

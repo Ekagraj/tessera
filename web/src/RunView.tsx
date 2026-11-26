@@ -1,11 +1,13 @@
 /** Owns the main run view (build steps a+b): KPI strip, equity vs benchmark, drawdown,
  * ledger, and the strategy-state playhead. Every number comes from a RunResult. */
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
-import { col, dateOf, drawdown, rows, tsToSec, yearEnds, type RunResult } from "./data";
+import { col, dateOf, drawdown, rows, tsToSec, yearEnds, type RunResult, type UiConfig } from "./data";
 import { deltaClass, glyph, num, pct, usdShort } from "./format";
 import { KPIS } from "./kpis";
+import { CostPanel } from "./CostPanel";
+import { Mosaic } from "./Mosaic";
 import { StatePanel } from "./StatePanel";
 import { T } from "./tokens";
 
@@ -14,17 +16,23 @@ import { T } from "./tokens";
 export function Kpis({ run, bench }: { run: RunResult; bench: RunResult | null }) {
   return (
     <div class="kpis" role="list" aria-label="Key metrics">
-      {KPIS.map(({ key, label, fmt, dfmt, good }) => {
+      {KPIS.map(({ key, label, fmt, dfmt, good, formula, kinds }) => {
         const a = run.metrics[key];
         const b = bench?.metrics[key];
         const d = a != null && b != null ? a - b : null;
         return (
-          <div class="kpi" role="listitem" key={key}>
+          <div class="kpi" role="listitem" key={key} tabIndex={0} aria-describedby={`rc-${key}`}>
             <div class="k">{label}</div>
             <div class="v num">{fmt(a)}</div>
             <div class={`d num ${deltaClass(d, good)}`}>
               {d == null ? "Δ vs bench n/a" : `${good ? glyph(d) + " " : ""}${dfmt(d)} vs bench`}
             </div>
+            <dl class="receipt" id={`rc-${key}`}>
+              <dt>Formula</dt><dd>{formula}</dd>
+              <dt>From records</dt><dd>{kinds.map((k) => `${k} (${run.record_counts[k]} rows)`).join(", ")}</dd>
+              <dt>Computed by</dt><dd>tessera.metrics.returns.metrics_from_frames</dd>
+              <dt>Record hash (new, UI only)</dt><dd>{run.record_hash}</dd>
+            </dl>
           </div>
         );
       })}
@@ -34,13 +42,16 @@ export function Kpis({ run, bench }: { run: RunResult; bench: RunResult | null }
 
 const RANGES: [string, number | null][] = [["1Y", 1], ["5Y", 5], ["10Y", 10], ["All", null]];
 
-export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel: string; benchNote: string; snapshotsReady: number }) {
+export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel: string; benchNote: string; benchCfg: UiConfig; snapshotsReady: number }) {
   const { run, bench } = p;
   const [log, setLog] = useState(false);
   const [range, setRange] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
   const [stratOnly, setStratOnly] = useState(false);
   const [playheadX, setPlayheadX] = useState<number | null>(null);
+  const [playheadTs, setPlayheadTs] = useState<string | null>(null);
+  const [idx, setIdx] = useState(0);
+  useEffect(() => setIdx(0), [run]);
 
   const ts = run.records.portfolio.ts as string[];
   const x = useMemo(() => ts.map(tsToSec), [run]);
@@ -78,6 +89,7 @@ export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel
   return (
     <>
       <Kpis run={run} bench={bench} />
+      <div class="grid2">
       <section class="panel">
         <div class="ph">
           <span class="tab">Equity vs benchmark</span>
@@ -118,7 +130,11 @@ export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel
           </>
         )}
       </section>
-      <StatePanel run={run} snapshots={p.snapshotsReady} onPlayhead={(t) => setPlayheadX(t == null ? null : tsToSec(t))} />
+      <CostPanel config={run.config} bench={p.benchCfg} benchLabel={p.benchLabel} />
+      </div>
+      <Mosaic run={run} current={playheadTs} onPick={setIdx} />
+      <StatePanel run={run} snapshots={p.snapshotsReady} i={idx} setI={setIdx}
+        onPlayhead={(t) => { setPlayheadTs(t); setPlayheadX(t == null ? null : tsToSec(t)); }} />
       <Ledger run={run} />
     </>
   );

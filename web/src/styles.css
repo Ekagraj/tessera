@@ -137,3 +137,27 @@ ul.guards a { color: var(--strat); }
 label.f.inline { margin: 0; width: 200px; }
 .naive-tag { font-size: 10px; font-weight: 400; color: var(--naive); margin-top: 2px; white-space: normal; }
 table.metrics th { vertical-align: bottom; }
+
+/* layout for equity + cost */
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; }
+@media (max-width: 1300px) { .grid2 { grid-template-columns: 1fr; } }
+.bracket { margin: 10px 0 0; font-size: 12px; }
+
+/* mosaic */
+.mosaic { display: grid; grid-template-columns: 44px repeat(12, minmax(60px, 1fr)); gap: 2px; font-size: 11px; min-width: 700px; }
+.mosaic .mh { color: var(--muted); text-align: center; }
+.mosaic .my { color: var(--muted); display: flex; align-items: center; }
+.mosaic .cell { height: 24px; border: 1px solid transparent; border-radius: 2px; color: var(--text); background: var(--raised); padding: 0; cursor: pointer; font-size: 11px; white-space: nowrap; }
+.mosaic .cell:hover, .mosaic .cell.here { border-color: var(--strat); }
+.mosaic .empty-cell { background: transparent; cursor: default; }
+
+/* KPI receipts */
+.kpi { position: relative; cursor: help; }
+.receipt { display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 320px; z-index: 10; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+.kpi:nth-last-child(-n+3) .receipt { left: auto; right: 0; }
+.kpi:hover .receipt, .kpi:focus .receipt, .kpi:focus-within .receipt { display: block; }
+.receipt dt { color: var(--muted); font-size: 11px; margin-top: 6px; }
+.receipt dt:first-child { margin-top: 0; }
+.receipt dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+
+td.num { white-space: nowrap; }

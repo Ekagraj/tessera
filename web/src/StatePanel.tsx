@@ -15,9 +15,9 @@ interface Snapshot {
   orders: { symbol: string; side: number; qty: number; type: string; tag: string }[];
 }
 
-export function StatePanel(p: { run: RunResult; snapshots: number; onPlayhead: (ts: string | null) => void }) {
+export function StatePanel(p: { run: RunResult; snapshots: number; i: number; setI: (i: number) => void; onPlayhead: (ts: string | null) => void }) {
   const ts = p.run.records.portfolio.ts as string[];
-  const [i, setI] = useState(0);
+  const { i, setI } = p;
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const orderIdx = useMemo(() => {

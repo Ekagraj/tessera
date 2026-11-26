@@ -20,6 +20,7 @@ export interface RunResult {
   metrics: Record<string, number | null>;
   record_counts: Record<Kind, number>;
   records: Record<Kind, Cols>;
+  monthly?: { year: number[]; month: number[]; ret: (number | null)[] };
 }
 
 export interface IndexEntry extends Omit<RunResult, "records"> {
@@ -103,4 +104,38 @@ export async function fetchJson<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json() as Promise<T>;
+}
+
+export const COST_LEVELS = [0, 2, 5, 10, 20];
+
+export type Bracket =
+  | { kind: "at"; bps: number }
+  | { kind: "between"; lo: number; hi: number }
+  | { kind: "none"; lo: number; hi: number; above: boolean }
+  | { kind: "unknown" };
+
+/** Where strategy-minus-benchmark CAGR changes sign, stated only in terms of tested levels:
+ * exactly at a tested level, between two adjacent tested levels, or nowhere in the tested
+ * range. Never interpolated. `levels` must be sorted by bps. */
+export function costBracket(levels: { bps: number; diff: number | null }[]): Bracket {
+  const known = levels.filter((l) => l.diff != null && Number.isFinite(l.diff)) as { bps: number; diff: number }[];
+  if (!known.length) return { kind: "unknown" };
+  const exact = known.find((l) => l.diff === 0);
+  if (exact) return { kind: "at", bps: exact.bps };
+  for (let i = 1; i < known.length; i++) {
+    if (Math.sign(known[i - 1].diff) !== Math.sign(known[i].diff)) return { kind: "between", lo: known[i - 1].bps, hi: known[i].bps };
+  }
+  return { kind: "none", lo: known[0].bps, hi: known[known.length - 1].bps, above: known[0].diff > 0 };
+}
+
+/** Index of the first portfolio row in (year, month), or -1. */
+export function monthStartIndex(ts: string[], year: number, month: number): number {
+  const key = `${year}-${String(month).padStart(2, "0")}`;
+  return ts.findIndex((t) => dateOf(t).slice(0, 7) === key);
+}
+
+/** Tint alpha for a mosaic cell: proportional to |ret| / max |ret|, capped at maxAlpha. */
+export function tintAlpha(ret: number, maxAbs: number, maxAlpha: number): number {
+  if (!Number.isFinite(ret) || !maxAbs) return 0;
+  return Math.min(maxAlpha, (Math.abs(ret) / maxAbs) * maxAlpha);
 }
