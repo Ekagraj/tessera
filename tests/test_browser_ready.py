@@ -12,11 +12,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
 from tessera.data.sources.csv_bars import to_epoch_ns
-from tessera.metrics.returns import accounting_residual, compute_metrics, metrics_from_frames
+from tessera.metrics.returns import (
+    accounting_residual,
+    compute_metrics,
+    metrics_from_frames,
+    monthly_returns,
+)
 from tessera.runner.build import make_strategy, run_from_config
 from tessera.runner.cli import app
 from tessera.runner.config import RunConfig
@@ -179,3 +185,19 @@ def test_runs_with_typer_and_pyarrow_blocked() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert len(result.stdout.strip()) == 64
+
+
+def test_monthly_returns_hand_computed() -> None:
+    # Jan: 100 -> 110 (+10%); Feb: 110 -> 99 (-10%); Mar: 99 -> 99 (0%).
+    def ts(d: str) -> int:
+        return to_epoch_ns(d)
+
+    portfolio = pd.DataFrame(
+        {
+            "ts": [ts("2020-01-30"), ts("2020-01-31"), ts("2020-02-28"), ts("2020-03-31")],
+            "equity": [100.0, 110.0, 99.0, 99.0],
+        }
+    )
+    m = monthly_returns(portfolio)
+    assert list(zip(m["year"], m["month"], strict=True)) == [(2020, 1), (2020, 2), (2020, 3)]
+    assert m["ret"].tolist() == pytest.approx([0.10, -0.10, 0.0])

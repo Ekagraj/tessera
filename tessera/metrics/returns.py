@@ -125,3 +125,26 @@ def accounting_residual(portfolio: pd.DataFrame, initial_cash: float) -> pd.Seri
     resid = portfolio["realized_pnl"] + portfolio["unrealized_pnl"]
     resid = resid - (portfolio["equity"] - initial_cash)
     return pd.Series(resid.to_numpy(dtype=float), index=portfolio["ts"], name="residual")
+
+
+def monthly_returns(portfolio: pd.DataFrame) -> pd.DataFrame:
+    """Calendar-month returns from the equity curve, as columns year, month, ret.
+
+    Each month's return is its last equity over the previous month's last equity; the first
+    month is measured from the first equity in the run. Bars are stamped at the 16:00 ET
+    session close (20:00/21:00 UTC), so the UTC date is the trading date.
+    """
+    equity = equity_curve(portfolio)
+    if equity.empty:
+        return pd.DataFrame({"year": [], "month": [], "ret": []})
+    last = equity.groupby([equity.index.year, equity.index.month]).last()
+    base = last.shift(1)
+    base.iloc[0] = equity.iloc[0]
+    ret = last / base - 1.0
+    return pd.DataFrame(
+        {
+            "year": [int(y) for y, _ in ret.index],
+            "month": [int(m) for _, m in ret.index],
+            "ret": ret.to_numpy(dtype=float),
+        }
+    )
