@@ -171,3 +171,36 @@ def period_metrics(
     if len(fills):
         fills = fills[(fills["ts"] >= start_ts) & (fills["ts"] <= end_ts)]
     return metrics_from_frames(rows, fills, periods_per_year)
+
+
+def avg_gross_exposure(
+    portfolio: pd.DataFrame,
+    fills: pd.DataFrame,
+    marks: pd.DataFrame,
+    start_ts: int | None = None,
+    end_ts: int | None = None,
+) -> float:
+    """Time-averaged gross exposure: the mean over portfolio rows of
+    sum over symbols of |position x close| / equity.
+
+    Positions are rebuilt from the fill records (cumulative side x qty; a fill at a row's
+    timestamp counts, because the engine applies fills before it snapshots the portfolio). Each
+    position is marked at that bar's close from `marks` (columns ts, symbol, close: the input
+    bars), the same mark the engine uses for equity. Only rows in [start_ts, end_ts] are
+    averaged, each bar weighted equally. NaN if there are no rows.
+    """
+    ts = portfolio["ts"]
+    keep = pd.Series(True, index=portfolio.index)
+    if start_ts is not None:
+        keep &= ts >= start_ts
+    if end_ts is not None:
+        keep &= ts <= end_ts
+    gross = pd.Series(0.0, index=portfolio.index)
+    for symbol, f in fills.groupby("symbol") if len(fills) else []:
+        signed = (f["side"] * f["qty"]).groupby(f["ts"]).sum().cumsum()
+        pos = signed.reindex(ts).ffill().fillna(0.0).to_numpy()
+        m = marks[marks["symbol"] == symbol].set_index("ts")["close"]
+        close = m.reindex(ts).ffill().to_numpy()
+        gross += pd.Series(abs(pos * close), index=portfolio.index).fillna(0.0)
+    exposure = (gross / portfolio["equity"])[keep]
+    return float(exposure.mean()) if len(exposure) else float("nan")

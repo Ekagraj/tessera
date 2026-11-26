@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 from tessera.data.sources.csv_bars import to_epoch_ns
 from tessera.metrics.returns import (
     accounting_residual,
+    avg_gross_exposure,
     compute_metrics,
     metrics_from_frames,
     monthly_returns,
@@ -217,3 +218,39 @@ def test_period_metrics_rebase_at_the_boundary_and_split_fills() -> None:
     assert oos["n_periods"] == 2.0  # 110 -> 121 -> 133.1
     assert (is_m["n_trades"], is_m["total_costs"]) == (1.0, 1.0)
     assert (oos["n_trades"], oos["total_costs"]) == (1.0, 2.0)
+
+
+def test_avg_gross_exposure_hand_computed() -> None:
+    days = [to_epoch_ns(d) for d in ("2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07")]
+    portfolio = pd.DataFrame({"ts": days, "equity": [100.0, 100.0, 110.0, 105.0]})
+    fills = pd.DataFrame(
+        {"ts": [days[1], days[3]], "symbol": ["X", "X"], "side": [1, -1], "qty": [1.0, 1.0]}
+    )
+    marks = pd.DataFrame({"ts": days, "symbol": ["X"] * 4, "close": [10.0, 10.0, 20.0, 15.0]})
+    # flat, then 1 share: 10/100 and 20/110, then flat again
+    assert avg_gross_exposure(portfolio, fills, marks) == pytest.approx((0.1 + 20 / 110) / 4)
+    assert avg_gross_exposure(portfolio, fills, marks, days[2], days[3]) == pytest.approx(
+        (20 / 110) / 2
+    )
+    no_fills = pd.DataFrame(columns=["ts", "symbol", "side", "qty"])
+    assert avg_gross_exposure(portfolio, no_fills, marks) == 0.0
+
+
+@needs_data
+@pytest.mark.parametrize(
+    "name,params", [("ma_crossover", {"fast": 10, "slow": 50}), ("vol_target", {})]
+)
+def test_avg_gross_exposure_matches_equity_minus_cash_for_long_only_runs(
+    name: str, params: dict
+) -> None:
+    from tessera.data.sources.csv_bars import CsvBarSource
+
+    mem = MemoryRecorder()
+    cfg = _config(name, **params) if params else _config(name, window=20)
+    run_from_config(cfg, mem)
+    pf, fills = mem.frame("portfolio"), mem.frame("fill")
+    bars = CsvBarSource(DATA / "AAPL.csv", "AAPL", cfg.start_ts, cfg.end_ts).events()
+    marks = pd.DataFrame([{"ts": b.ts, "symbol": "AAPL", "close": b.close} for b in bars])
+    independent = ((pf["equity"] - pf["cash"]) / pf["equity"]).mean()  # long-only: MV = E - cash
+    assert avg_gross_exposure(pf, fills, marks) == pytest.approx(independent, rel=1e-9)
+    assert avg_gross_exposure(pf, fills, marks) > 0
