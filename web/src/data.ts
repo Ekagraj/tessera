@@ -11,7 +11,7 @@ export interface UiConfig {
   cash: number;
   seed: number;
   cost_bps: number;
-  params: Record<string, number>;
+  params: Record<string, number | boolean>;
 }
 
 export interface RunResult {
@@ -21,6 +21,19 @@ export interface RunResult {
   record_counts: Record<Kind, number>;
   records: Record<Kind, Cols>;
   monthly?: { year: number[]; month: number[]; ret: (number | null)[] };
+  warmup_bars?: number;
+  first_order_bar?: number | null;
+  periods?: Periods;
+}
+
+export interface Split { start: string; is_end: string; oos_start: string; end: string }
+export interface Periods { split: Split; is: Record<string, number | null>; oos: Record<string, number | null> }
+export const DEFAULT_SPLIT = { is_end: "2014-12-31", oos_start: "2015-01-02" };
+
+/** Ranks (1 = best) by a metric, highest first; null/NaN rank last. */
+export function rankBy<T>(items: T[], value: (t: T) => number | null | undefined): Map<T, number> {
+  const score = (t: T) => { const v = value(t); return v == null || !Number.isFinite(v) ? -Infinity : v; };
+  return new Map([...items].sort((a, b) => score(b) - score(a)).map((t, i) => [t, i + 1]));
 }
 
 export interface IndexEntry extends Omit<RunResult, "records"> {
@@ -38,10 +51,26 @@ export const DEFAULTS: UiConfig = {
   cost_bps: 5,
   params: { fast: 10, slow: 50 },
 };
-export const STRATEGY_PARAMS: Record<string, Record<string, number>> = {
+/** Strategies a user can pick, with their defaults. These must equal the export script's
+ * params exactly (so exported runs are recognised), and are fixed a priori (decision D49). */
+export const STRATEGY_PARAMS: Record<string, Record<string, number | boolean>> = {
   ma_crossover: { fast: 10, slow: 50 },
   reversal: {},
+  ts_momentum: { lookback: 252, long_short: false },
+  rsi_reversion: { period: 14, entry: 30, exit: 50 },
+  vol_target: { window: 20, target_vol: 0.15, band: 0.1 },
 };
+
+/** Strategies the naive reference harness has a version of (Lookahead Lab only). */
+export const LAB_STRATEGIES = ["ma_crossover", "reversal"];
+
+/** Short human label for a config's strategy, e.g. "ts_momentum (L/S)" or "buy & hold 10%". */
+export function strategyLabel(c: UiConfig): string {
+  if (c.strategy === "buy_and_hold") return `buy & hold ${Math.round(Number(c.params.target_frac) * 100)}%`;
+  if (c.strategy === "ma_crossover") return `ma_crossover ${c.params.fast}/${c.params.slow}`;
+  if (c.strategy === "ts_momentum") return c.params.long_short ? "ts_momentum (L/S)" : "ts_momentum";
+  return c.strategy;
+}
 
 /** Exported run id for a config, or null if it isn't one of the exported runs. */
 export function exportedId(c: UiConfig, index: IndexEntry[]): string | null {
@@ -61,7 +90,7 @@ export function benchConfig(c: UiConfig, targetFrac: number): UiConfig {
 
 /** Exposure the strategy targets (its explicit target_frac, else the shipped default 0.10). */
 export function strategyFrac(c: UiConfig): number {
-  return c.params.target_frac ?? 0.1;
+  return Number(c.params.target_frac ?? 0.1);
 }
 
 /** int-ns timestamp string -> epoch seconds (exact to the ms via BigInt; ns ts exceed 2^53). */

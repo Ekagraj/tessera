@@ -15,6 +15,10 @@ export const T = {
   // Extra line colours for the Compare view only.
   cyan: "#5AB8E6",
   pale: "#C9D1DC",
+  lime: "#9BD96A",
+  pink: "#E58AC8",
+  orange: "#F08C4A",
+  lavender: "#B9A4F5",
 } as const;
 
 /** Max alpha for gain/loss tints behind text (contrast-checked in test/contrast.test.ts). */

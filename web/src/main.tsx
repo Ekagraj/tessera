@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Caught } from "./Caught";
 import { Compare } from "./Compare";
 import {
-  benchConfig, DEFAULTS, exportedId, fetchJson, STRATEGY_PARAMS, strategyFrac, SYMBOLS,
+  benchConfig, DEFAULTS, strategyLabel, exportedId, fetchJson, STRATEGY_PARAMS, strategyFrac, SYMBOLS,
   type IndexEntry, type RunResult, type UiConfig,
 } from "./data";
 import { Integrity } from "./Integrity";
@@ -23,7 +23,8 @@ import "./styles.css";
 import { applyTokens } from "./tokens";
 
 type Route = "run" | "compare" | "lab" | "caught";
-const route = (): Route => (["run", "compare", "lab", "caught"].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Route) : "run");
+// Compare is the primary page: it is where an empty or unknown hash lands.
+const route = (): Route => (["run", "compare", "lab", "caught"].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Route) : "compare");
 
 function App() {
   const [page, setPage] = useState<Route>(route());
@@ -81,12 +82,12 @@ function App() {
       <header class="top">
         <div class="brand"><span class="glyph" aria-hidden="true"><i /><i /><i /><i /></span>tessera</div>
         <nav class="pages" aria-label="Pages">
-          {([["run", "Run"], ["compare", "Compare"], ["lab", "Lookahead Lab"], ["caught", "What we caught"]] as const).map(([r, l]) => (
+          {([["compare", "Compare"], ["run", "Run detail"], ["lab", "Lookahead Lab"], ["caught", "What we caught"]] as const).map(([r, l]) => (
             <a href={`#${r}`} aria-current={page === r ? "page" : undefined}>{l}</a>
           ))}
         </nav>
         <span class="spacer" />
-        <span class="runchip num">{config.symbol} · {config.strategy}{config.strategy === "ma_crossover" ? ` ${config.params.fast}/${config.params.slow}` : ""} · {config.cost_bps} bps</span>
+        <span class="runchip num">{config.symbol} · {strategyLabel(config)} · {config.cost_bps} bps</span>
         <span class={`pill ${py.state}`} role="status" title="Python runtime (Pyodide) status">
           {py.state === "ready" ? `Python ready${py.bootMs ? ` · ${(py.bootMs / 1000).toFixed(1)}s` : ""}` : py.state === "error" ? "Python failed" : `⧗ ${py.text}`}
         </span>
@@ -138,10 +139,16 @@ function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; be
         <select value={c.symbol} onChange={(e) => set({ symbol: (e.target as HTMLSelectElement).value })}>
           {SYMBOLS.map((s) => <option>{s}</option>)}
         </select></label>
-      {Object.keys(c.params).map((k) => (
-        <label class="f"><span>{k}</span>
-          <input type="number" min={1} value={c.params[k]} onChange={(e) => set({ params: { ...c.params, [k]: n((e.target as HTMLInputElement).value) } })} /></label>
-      ))}
+      {Object.keys(c.params).map((k) =>
+        typeof c.params[k] === "boolean" ? (
+          <label class="toggle f"><input type="checkbox" checked={Boolean(c.params[k])} onChange={() => set({ params: { ...c.params, [k]: !c.params[k] } })} /> {k}</label>
+        ) : (
+          <label class="f"><span>{k}</span>
+            <input type="number" step="any" value={Number(c.params[k])} onChange={(e) => set({ params: { ...c.params, [k]: n((e.target as HTMLInputElement).value) } })} /></label>
+        ))}
+      {JSON.stringify(c.params) !== JSON.stringify(STRATEGY_PARAMS[c.strategy]) && (
+        <p class="muted small warn">Changed from the fixed defaults (D49). This runs live, and its in/out-of-sample split is no longer a clean out-of-sample test.</p>
+      )}
       <label class="f"><span>Cost (bps)</span>
         <input type="number" min={0} step="0.5" value={c.cost_bps} onChange={(e) => set({ cost_bps: n((e.target as HTMLInputElement).value) })} /></label>
       <label class="f"><span>Start</span>
@@ -161,7 +168,7 @@ function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; be
       <p class="muted small" title="Sized at the prior close, filled at the next open: if that open is more than 1/0.95 − 1 above the prior close (less with costs), the entry exceeds the 1× leverage cap and is rejected.">
         95% can still be rejected by the 1× cap on a gap-up first open. The reject count is read from every benchmark run.
       </p>
-      <p class="muted small">Pre-computed: both strategies × six symbols × 0/5 bps over the default window. Anything else runs live in the browser.</p>
+      <p class="muted small">Pre-computed: all six strategy variants and both benchmarks × six symbols × 0/5 bps over the default window, at their fixed defaults. Anything else runs live in your browser.</p>
     </aside>
   );
 }

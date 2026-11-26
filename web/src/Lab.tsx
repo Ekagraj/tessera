@@ -5,7 +5,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
-import { col, dateOf, STRATEGY_PARAMS, tsToSec, type RunResult, type UiConfig } from "./data";
+import { col, dateOf, LAB_STRATEGIES, STRATEGY_PARAMS, tsToSec, type RunResult, type UiConfig } from "./data";
 import { glyph, num, pct, pp, usdShort } from "./format";
 import { call, pyStatus } from "./py";
 import { useSignal } from "./signal";
@@ -27,7 +27,7 @@ const ROWS: [string, string, (x: number | null) => string, boolean][] = [
 
 export function Lab({ config }: { config: UiConfig }) {
   const py = useSignal(pyStatus);
-  const [strategy, setStrategy] = useState(config.strategy in STRATEGY_PARAMS ? config.strategy : "ma_crossover");
+  const [strategy, setStrategy] = useState(LAB_STRATEGIES.includes(config.strategy) ? config.strategy : "ma_crossover");
   const cfg: UiConfig = useMemo(() => ({
     ...config,
     strategy,
@@ -85,7 +85,7 @@ export function Lab({ config }: { config: UiConfig }) {
         <div class="row-inline">
           <label class="f inline"><span>Strategy</span>
             <select value={strategy} onChange={(e) => setStrategy((e.target as HTMLSelectElement).value)}>
-              {Object.keys(STRATEGY_PARAMS).map((s) => <option value={s}>{s}</option>)}
+              {LAB_STRATEGIES.map((s) => <option value={s}>{s}</option>)}
             </select></label>
           <button class="btn primary" disabled={notReady || busy != null} onClick={runAll}>
             {busy === "all" ? "Running…" : notReady ? `Waiting for Python (${py.text})` : "Run all three live"}

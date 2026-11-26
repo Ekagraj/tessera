@@ -85,3 +85,19 @@ describe("cost bracket wording", () => {
     expect(KPIS[0]).toMatchObject({ key: "total_return", good: 0 });
   });
 });
+
+describe("rankBy and exported-run matching for the new strategies", async () => {
+  const { rankBy, exportedId, STRATEGY_PARAMS, DEFAULTS, strategyLabel } = await import("../src/data");
+  it("ranks highest first and puts missing values last", () => {
+    const r = rankBy(["a", "b", "c", "d"], (k) => ({ a: 0.5, b: null, c: 1.2, d: NaN })[k]);
+    expect([r.get("c"), r.get("a")]).toEqual([1, 2]);
+    expect(new Set([r.get("b"), r.get("d")])).toEqual(new Set([3, 4]));
+  });
+  it("recognises an exported run whose params include a boolean", () => {
+    const cfg = { ...DEFAULTS, strategy: "ts_momentum", params: { ...STRATEGY_PARAMS.ts_momentum, long_short: true } };
+    const entry = { id: "ts_momentum-ls-AAPL-5", config: { ...cfg, params: { lookback: 252, long_short: true } } } as never;
+    expect(exportedId(cfg, [entry])).toBe("ts_momentum-ls-AAPL-5");
+    expect(exportedId({ ...cfg, params: { lookback: 252, long_short: false } }, [entry])).toBeNull();
+    expect(strategyLabel(cfg)).toBe("ts_momentum (L/S)");
+  });
+});
