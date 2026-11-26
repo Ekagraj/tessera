@@ -1,38 +1,28 @@
 """Owns the typer CLI entry point: `tessera run` and `tessera verify`.
 
 The CLI is one producer of a RunConfig (later a sweep or an agent could be another). It
-also provides `run_from_config`, the single function that turns a config into a live run
-by resolving the strategy and data source — the same function `manifest.verify` replays.
+re-exports `run_from_config` from `runner/build.py`, the single function that turns a config
+into a live run — the same function `manifest.verify` replays and the browser calls.
 """
 
 from __future__ import annotations
 
-import inspect
 import time
 from pathlib import Path
 from typing import Any
 
 import typer
 
-from tessera.core.engine import Recorder, run
-from tessera.core.queue import merge
-from tessera.data.sources.csv_bars import CsvBarSource, to_epoch_ns
-from tessera.execution.costs import BpsCostModel
-from tessera.execution.naive import NaiveFillModel
-from tessera.portfolio.book import Book
+from tessera.data.sources.csv_bars import to_epoch_ns
+from tessera.runner.build import STRATEGIES, make_strategy, run_from_config
 from tessera.runner.config import RunConfig
 from tessera.runner.manifest import ConventionMismatch, data_hash, verify, write_manifest
 from tessera.runner.recorder import ParquetRecorder
-from tessera.strategy.examples.ma_crossover import MaCrossover
-from tessera.strategy.examples.reversal import Reversal
 
 app = typer.Typer(help="Tessera: an event-driven backtesting engine.")
 
-# Name -> strategy class. New strategies register here.
-_STRATEGIES: dict[str, Any] = {
-    "ma_crossover": MaCrossover,
-    "reversal": Reversal,
-}
+# Re-exported: tests and callers import run_from_config from here.
+__all__ = ["app", "run_from_config"]
 
 
 def _coerce(value: str) -> Any:
@@ -53,38 +43,9 @@ def _parse_params(raw: str) -> dict[str, Any]:
     return params
 
 
-def _make_strategy(name: str, params: dict[str, Any], initial_cash: float) -> Any:
-    if name not in _STRATEGIES:
-        raise typer.BadParameter(f"unknown strategy '{name}'; choose from {sorted(_STRATEGIES)}")
-    cls = _STRATEGIES[name]
-    kwargs = dict(params)
-    # Inject starting capital so fractional-notional sizing scales with the account. It is a
-    # static config value (not market data), so this is not look-ahead. Only passed if the
-    # strategy accepts it, so a strategy that sizes some other way is unaffected.
-    if "initial_cash" in inspect.signature(cls).parameters:
-        kwargs.setdefault("initial_cash", initial_cash)
-    return cls(**kwargs)
-
-
-def run_from_config(config: RunConfig, recorder: Recorder) -> None:
-    """Execute a run described entirely by `config`, emitting to `recorder`.
-
-    This is the reproducible core the CLI and `manifest.verify` both call.
-    """
-    strategy = _make_strategy(config.strategy, config.params, config.initial_cash)
-    sources = [
-        CsvBarSource(
-            Path(config.data_source) / f"{symbol}.csv", symbol, config.start_ts, config.end_ts
-        ).events()
-        for symbol in config.symbols
-    ]
-    fill_model = NaiveFillModel(BpsCostModel(config.cost_bps), latency_ns=config.latency_ns)
-    run(merge(sources), strategy, fill_model, Book(config.initial_cash), recorder)
-
-
 @app.command(name="run")
 def run_cmd(  # noqa: PLR0913 - a CLI naturally has many flags
-    strategy: str = typer.Option(..., "--strategy", help="ma_crossover or reversal"),
+    strategy: str = typer.Option(..., "--strategy", help=f"one of {sorted(STRATEGIES)}"),
     symbol: str = typer.Option("AAPL", "--symbol"),
     start: str = typer.Option("2015-01-01", "--start"),
     end: str = typer.Option("2024-12-31", "--end"),
@@ -109,6 +70,11 @@ def run_cmd(  # noqa: PLR0913 - a CLI naturally has many flags
         cost_bps=cost_bps,
         latency_ns=latency_ns,
     )
+
+    try:  # fail fast on a bad name or missing required param, before creating a run dir
+        make_strategy(config.strategy, config.params, config.initial_cash)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
 
     run_dir = Path(out) / f"{strategy}-{symbol}-{time.time_ns()}"
     recorder = ParquetRecorder(run_dir)
