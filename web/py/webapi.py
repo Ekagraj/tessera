@@ -14,9 +14,10 @@ import math
 from pathlib import Path
 from typing import Any
 
-from tessera.data.sources.csv_bars import to_epoch_ns
+from tessera.data.sources.csv_bars import CsvBarSource, to_epoch_ns
 from tessera.metrics.returns import (
     accounting_residual,
+    avg_gross_exposure,
     metrics_from_frames,
     monthly_returns,
     period_metrics,
@@ -50,15 +51,40 @@ def warmup_bars(strategy: str, params: dict[str, Any]) -> int:
     return 0  # buy_and_hold orders on its first bar
 
 
+def marks(config: RunConfig) -> Any:
+    """The run's input bars as (ts, symbol, close): the marks for exposure."""
+    import pandas as pd
+
+    rows = [
+        {"ts": b.ts, "symbol": s, "close": b.close}
+        for s in config.symbols
+        for b in CsvBarSource(
+            Path(config.data_source) / f"{s}.csv", s, config.start_ts, config.end_ts
+        ).events()
+    ]
+    return pd.DataFrame(rows, columns=["ts", "symbol", "close"])
+
+
 def periods(
-    portfolio: Any, fills: Any, start: str, is_end: str, oos_start: str, end: str
+    portfolio: Any,
+    fills: Any,
+    bars: Any,
+    start: str,
+    is_end: str,
+    oos_start: str,
+    end: str,
 ) -> dict[str, Any]:
-    """In-sample and out-of-sample metrics of one run, split at the boundary dates."""
-    return {
-        "split": {"start": start, "is_end": is_end, "oos_start": oos_start, "end": end},
-        "is": _clean(period_metrics(portfolio, fills, to_epoch_ns(start), to_epoch_ns(is_end))),
-        "oos": _clean(period_metrics(portfolio, fills, to_epoch_ns(oos_start), to_epoch_ns(end))),
+    """In-sample and out-of-sample metrics of one run, split at the boundary dates, each with
+    its time-averaged gross exposure."""
+    out: dict[str, Any] = {
+        "split": {"start": start, "is_end": is_end, "oos_start": oos_start, "end": end}
     }
+    for name, a, b in (("is", start, is_end), ("oos", oos_start, end)):
+        lo, hi = to_epoch_ns(a), to_epoch_ns(b)
+        m = period_metrics(portfolio, fills, lo, hi)
+        m["avg_gross_exposure"] = avg_gross_exposure(portfolio, fills, bars, lo, hi)
+        out[name] = _clean(m)
+    return out
 
 
 def _clean(metrics: dict[str, Any]) -> dict[str, Any]:
@@ -112,7 +138,9 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         strategy = _last_probe = ProbedStrategy(inner)
     run_from_config(config, mem, strategy=strategy)
     portfolio, fills = mem.frame("portfolio"), mem.frame("fill")
+    bars = marks(config)
     metrics = metrics_from_frames(portfolio, fills)
+    metrics["avg_gross_exposure"] = avg_gross_exposure(portfolio, fills, bars)
     counts = {k: len(mem.records.get(k, [])) for k in CANONICAL_KINDS}
     split = {**DEFAULT_SPLIT, **ui.get("split", {})}
     bar_of = {r["ts"]: i for i, r in enumerate(mem.records.get("portfolio", []))}
@@ -128,7 +156,7 @@ def run(ui: dict[str, Any], probe: bool = False) -> dict[str, Any]:
         "warmup_bars": warmup_bars(config.strategy, config.params),
         "first_order_bar": bar_of[orders[0]["ts"]] if orders else None,
         "periods": periods(
-            portfolio, fills, ui["start"], split["is_end"], split["oos_start"], ui["end"]
+            portfolio, fills, bars, ui["start"], split["is_end"], split["oos_start"], ui["end"]
         ),
     }
 
@@ -192,7 +220,7 @@ def snapshot_json(i: int) -> str:
     )
 
 
-def periods_json(portfolio_json: str, fills_json: str, split_json: str) -> str:
+def periods_json(ui_json: str, portfolio_json: str, fills_json: str, split_json: str) -> str:
     """Re-split an already-run run at new boundary dates (no re-run needed)."""
     import pandas as pd
 
@@ -202,7 +230,9 @@ def periods_json(portfolio_json: str, fills_json: str, split_json: str) -> str:
     if len(fills):
         fills["ts"] = fills["ts"].map(int)
     s = json.loads(split_json)
-    return _dumps(periods(portfolio, fills, s["start"], s["is_end"], s["oos_start"], s["end"]))
+    bars = marks(to_config(json.loads(ui_json)))
+    split = (s["start"], s["is_end"], s["oos_start"], s["end"])
+    return _dumps(periods(portfolio, fills, bars, *split))
 
 
 def accounting_json(portfolio_json: str, initial_cash: float) -> str:

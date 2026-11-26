@@ -67,3 +67,42 @@ def test_run_carries_default_split_and_first_order() -> None:
     assert total - 1 == pytest.approx(r["metrics"]["total_return"])  # rebasing chains exactly
     fills = r["periods"]["is"]["n_trades"] + r["periods"]["oos"]["n_trades"]
     assert fills == r["metrics"]["n_trades"]
+    # Exposure is a per-bar average, so the full run is the bar-weighted mix of the periods.
+    # In-sample has no base row (rows = returns + 1); out-of-sample rows = its returns.
+    p_is, p_oos = r["periods"]["is"], r["periods"]["oos"]
+    n_is, n_oos = p_is["n_periods"] + 1, p_oos["n_periods"]
+    mix = (n_is * p_is["avg_gross_exposure"] + n_oos * p_oos["avg_gross_exposure"]) / (n_is + n_oos)
+    assert mix == pytest.approx(r["metrics"]["avg_gross_exposure"], rel=1e-12)
+    assert p_is["avg_gross_exposure"] > 0 and p_oos["avg_gross_exposure"] > 0
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "AAPL.csv").exists(), reason="data/ not installed")
+def test_periods_json_resplits_an_existing_run() -> None:
+    import json
+
+    webapi.DATA_DIR = str(ROOT / "data")
+    ui = {
+        "strategy": "ma_crossover",
+        "symbol": "AAPL",
+        "start": "2005-01-03",
+        "end": "2024-12-31",
+        "cash": 100_000.0,
+        "cost_bps": 5.0,
+        "params": {"fast": 10, "slow": 50},
+    }
+    r = webapi.run(ui)
+    split = {
+        "start": "2005-01-03",
+        "is_end": "2014-12-31",
+        "oos_start": "2015-01-02",
+        "end": "2024-12-31",
+    }
+    again = json.loads(
+        webapi.periods_json(
+            json.dumps(ui),
+            json.dumps(r["records"]["portfolio"]),
+            json.dumps(r["records"]["fill"]),
+            json.dumps(split),
+        )
+    )
+    assert again["is"] == r["periods"]["is"] and again["oos"] == r["periods"]["oos"]
