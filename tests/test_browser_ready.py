@@ -80,6 +80,16 @@ def test_memory_records_give_identical_metrics_to_parquet(tmp_path: Path) -> Non
 
 
 @needs_data
+def test_total_costs_is_the_sum_of_fill_costs() -> None:
+    mem = MemoryRecorder()
+    run_from_config(_config(), mem)
+    fills = mem.records["fill"]
+    m = metrics_from_frames(mem.frame("portfolio"), mem.frame("fill"))
+    assert m["total_costs"] == pytest.approx(sum(f["cost"] for f in fills))
+    assert m["total_costs"] > 0  # 5 bps on a run that trades
+
+
+@needs_data
 def test_accounting_residual_is_tiny_on_a_real_run() -> None:
     mem = MemoryRecorder()
     run_from_config(_config(), mem)

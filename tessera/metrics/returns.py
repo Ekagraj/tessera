@@ -112,6 +112,7 @@ def metrics_from_frames(
         "win_loss_ratio": win_loss,
         "n_periods": float(n),
         "n_trades": float(len(fills)),
+        "total_costs": float(fills["cost"].sum()) if len(fills) else 0.0,
     }
 
 
