@@ -37,7 +37,7 @@ async function init(): Promise<Record<string, number>> {
     snapshot: (i) => w.snapshot_json(i),
     accounting: (portfolio, cash) => w.accounting_json(JSON.stringify(portfolio), cash),
     cheat: (ui) => w.cheat_json(JSON.stringify(ui)),
-    naive: (ui) => w.naive_json(JSON.stringify(ui)),
+    naive: (ui, mode) => w.naive_json(JSON.stringify(ui), String(mode)),
   };
   return { boot_ms: performance.now() - t0 };
 }

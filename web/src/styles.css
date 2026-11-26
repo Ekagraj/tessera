@@ -133,3 +133,7 @@ h4.guards { margin: 12px 0 4px; font-size: 11px; letter-spacing: .1em; text-tran
 ul.guards { margin: 0; padding-left: 16px; font-size: 12px; }
 ul.guards li { margin-bottom: 6px; overflow-wrap: anywhere; }
 ul.guards a { color: var(--strat); }
+.row-inline { display: flex; align-items: flex-end; gap: 12px; }
+label.f.inline { margin: 0; width: 200px; }
+.naive-tag { font-size: 10px; font-weight: 400; color: var(--naive); margin-top: 2px; white-space: normal; }
+table.metrics th { vertical-align: bottom; }

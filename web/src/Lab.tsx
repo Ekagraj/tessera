@@ -1,43 +1,50 @@
 /** Owns the Lookahead Lab: the only page that claims to demonstrate no lookahead. It runs the
- * real engine and the naive reference harness live on the same config, and runs a cheating
- * strategy through the real engine to show the error it actually raises. */
+ * real engine and two naive reference-harness variants live on the same config, and runs a
+ * cheating strategy through the real engine to show the error it actually raises. Nothing
+ * here is tuned: it reports whatever the runs give. */
 import { useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
-import { col, tsToSec, type RunResult, type UiConfig } from "./data";
-import { dir, glyph, num, pct, pp, usdShort } from "./format";
+import { col, STRATEGY_PARAMS, tsToSec, type RunResult, type UiConfig } from "./data";
+import { glyph, num, pct, pp, usdShort } from "./format";
 import { call, pyStatus } from "./py";
 import { useSignal } from "./signal";
 import { T } from "./tokens";
 
 interface Naive { metrics: Record<string, number | null>; portfolio: Record<string, (string | number)[]> }
 const BANNER = "Naive reference harness, not Tessera. Contains lookahead on purpose.";
-const ROWS: [string, string, (x: number | null) => string][] = [
-  ["total_return", "Total return", (x) => pct(x)],
-  ["annualized_return", "CAGR", (x) => pct(x)],
-  ["sharpe", "Sharpe", (x) => num(x, 2)],
-  ["max_drawdown", "Max DD", (x) => pct(x)],
-  ["n_trades", "Fills", (x) => num(x, 0)],
+const MODES = [
+  { mode: "same_close", title: "Naive: fills at the signal bar's close", short: "naive, same close", color: T.naive, dash: [6, 4] },
+  { mode: "tomorrow_close", title: "Naive: signal uses tomorrow's close", short: "naive, tomorrow's close", color: T.loss, dash: [2, 3] },
+] as const;
+const ROWS: [string, string, (x: number | null) => string, boolean][] = [
+  ["total_return", "Total return", (x) => pct(x), true],
+  ["annualized_return", "CAGR", (x) => pct(x), true],
+  ["sharpe", "Sharpe", (x) => num(x, 2), false],
+  ["max_drawdown", "Max DD", (x) => pct(x), true],
+  ["n_trades", "Fills", (x) => num(x, 0), false],
 ];
 
 export function Lab({ config }: { config: UiConfig }) {
   const py = useSignal(pyStatus);
+  const [strategy, setStrategy] = useState(config.strategy in STRATEGY_PARAMS ? config.strategy : "ma_crossover");
   const cfg: UiConfig = useMemo(() => ({
     ...config,
-    strategy: "ma_crossover",
-    params: config.strategy === "ma_crossover" ? config.params : { fast: 10, slow: 50 },
-  }), [config]);
-  const [res, setRes] = useState<{ t: RunResult; n: Naive } | null>(null);
+    strategy,
+    params: config.strategy === strategy ? config.params : { ...STRATEGY_PARAMS[strategy] },
+  }), [config, strategy]);
+  const [res, setRes] = useState<{ cfg: UiConfig; t: RunResult; n: Naive[] } | null>(null);
   const [cheat, setCheat] = useState<{ raised: boolean; type: string | null; message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const runBoth = async () => {
-    setBusy("both"); setErr(null);
+  const runAll = async () => {
+    setBusy("all"); setErr(null);
     try {
       const t = await call<RunResult>("run", cfg, false);
-      const n = await call<Naive>("naive", cfg);
-      setRes({ t, n });
+      const n = [];
+      for (const m of MODES) n.push(await call<Naive>("naive", cfg, m.mode));
+      setRes({ cfg, t, n });
     } catch (e) { setErr((e as Error).message); }
     setBusy(null);
   };
@@ -49,57 +56,81 @@ export function Lab({ config }: { config: UiConfig }) {
 
   const chart = useMemo(() => {
     if (!res) return null;
-    const x = (res.t.records.portfolio.ts as string[]).map(tsToSec);
-    const m = new Map((res.n.portfolio.ts as string[]).map((t, i) => [t, i]));
-    const ne = res.n.portfolio.equity as number[];
-    const naive = (res.t.records.portfolio.ts as string[]).map((t) => (m.has(t) ? ne[m.get(t)!] : NaN));
+    const ts = res.t.records.portfolio.ts as string[];
+    const align = (n: Naive) => {
+      const m = new Map((n.portfolio.ts as string[]).map((t, i) => [t, i]));
+      const e = n.portfolio.equity as number[];
+      return ts.map((t) => (m.has(t) ? e[m.get(t)!] : NaN));
+    };
     return {
-      data: [x, col(res.t.records.portfolio, "equity"), naive] as uPlot.AlignedData,
+      data: [ts.map(tsToSec), col(res.t.records.portfolio, "equity"), ...res.n.map(align)] as uPlot.AlignedData,
       series: [
         { label: "Tessera", stroke: T.strat, width: 2 },
-        { label: "Naive harness", stroke: T.naive, width: 1.5, dash: [6, 4] },
+        ...MODES.map((m) => ({ label: m.title, stroke: m.color, width: 1.5, dash: [...m.dash] })),
       ] as uPlot.Series[],
     };
   }, [res]);
 
   const notReady = py.state !== "ready";
-  const p = cfg.params;
+  const desc = strategy === "ma_crossover" ? `moving-average crossover (${cfg.params.fast}/${cfg.params.slow})` : "reversal strategy (long after a down day, short after an up day)";
+  const cols: { title: string; color: string; m: Record<string, number | null> | undefined; naive: boolean }[] = [
+    { title: "Tessera engine", color: T.strat, m: res?.t.metrics, naive: false },
+    ...MODES.map((md, k) => ({ title: md.title, color: md.color, m: res?.n[k].metrics, naive: true })),
+  ];
   return (
     <>
       <section class="panel"><div class="pb">
         <h1 class="h1">Lookahead Lab</h1>
-        <p class="lede">The same moving-average crossover ({p.fast}/{p.slow}) on {cfg.symbol}, {cfg.start} → {cfg.end}, {cfg.cost_bps} bps, run two ways. <b>Tessera</b> hands the strategy one bar and a frozen context, and its orders fill at the <i>next</i> bar's open. The <b>naive harness</b> computes the signal from a bar's close and fills at that <i>same</i> close, a price the decision could not have traded at. Same bars, same sizing, same costs: the only difference is fill timing.</p>
-        <button class="btn primary" disabled={notReady || busy != null} onClick={runBoth}>
-          {busy === "both" ? "Running…" : notReady ? `Waiting for Python (${py.text})` : "Run both live"}
-        </button>
+        <p class="lede">The same {desc} on {cfg.symbol}, {cfg.start} → {cfg.end}, {cfg.cost_bps} bps, run three ways, all live. <b>Tessera</b> hands the strategy one bar and a frozen context, and its orders fill at the <i>next</i> bar's open. The two <b>naive harness</b> variants trade at a bar's close: one computes the signal from that same close, and the other lets the signal see <i>tomorrow's</i> close. Same bars, same sizing, same costs.</p>
+        <div class="row-inline">
+          <label class="f inline"><span>Strategy</span>
+            <select value={strategy} onChange={(e) => setStrategy((e.target as HTMLSelectElement).value)}>
+              {Object.keys(STRATEGY_PARAMS).map((s) => <option value={s}>{s}</option>)}
+            </select></label>
+          <button class="btn primary" disabled={notReady || busy != null} onClick={runAll}>
+            {busy === "all" ? "Running…" : notReady ? `Waiting for Python (${py.text})` : "Run all three live"}
+          </button>
+        </div>
         {err && <p class="warn">{err}</p>}
       </div></section>
 
-      <div class="lab">
-        {[["Tessera engine", T.strat, res?.t.metrics] as const, ["Naive reference harness", T.naive, res?.n.metrics] as const].map(([title, color, m], k) => (
-          <section class="panel">
-            <div class="ph"><span class="tab" style={{ boxShadow: `inset 0 2px 0 ${color}` }}>{title}</span></div>
-            {k === 1 && <div class="banner" role="note">⚠ {BANNER}</div>}
-            <table class="metrics">
-              <tbody>
-                {ROWS.map(([key, label, f]) => (
-                  <tr><td>{label}</td><td class="num">{m ? f(m[key]) : "[not yet run]"}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        ))}
-      </div>
+      <section class="panel">
+        <div class="ph"><span class="tab">Results{res ? `: ${res.cfg.strategy}, ${res.cfg.symbol}, ${res.cfg.cost_bps} bps` : ""}</span></div>
+        <div class="scroll">
+          <table class="metrics">
+            <thead>
+              <tr><th>Metric</th>{cols.map((c) => <th style={{ boxShadow: `inset 0 2px 0 ${c.color}` }}>{c.title}{c.naive && <div class="naive-tag">{BANNER}</div>}</th>)}</tr>
+            </thead>
+            <tbody>
+              {ROWS.map(([key, label, f, isPct]) => (
+                <tr>
+                  <td>{label}</td>
+                  {cols.map((c) => {
+                    const v = c.m ? c.m[key] : undefined;
+                    const t = res?.t.metrics[key];
+                    const d = c.naive && v != null && t != null ? v - t : null;
+                    return (
+                      <td class="num">
+                        {c.m ? f(v ?? null) : "[not yet run]"}
+                        {d != null && <div class="muted small">{isPct ? `${glyph(d)} ${pp(d, 3)}` : num(d, key === "n_trades" ? 0 : 2, true)} vs Tessera</div>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-      {res && (
+      {res && chart && (
         <section class="panel">
-          <div class="ph"><span class="tab">Equity, both live</span>
-            {(["total_return", "annualized_return"] as const).map((k) => (
-              <span class="muted small">Δ {k === "total_return" ? "total return" : "CAGR"} (naive − Tessera): <span class={dir(diff(res, k))}>{glyph(diff(res, k))} {pp(diff(res, k), 3)}</span></span>
-            ))}
+          <div class="ph"><span class="tab">Equity, all live</span></div>
+          <div class="legend">
+            <span><i class="sw" style={{ background: T.strat }} />Tessera</span>
+            {MODES.map((m) => <span><i class="sw dashed" style={{ borderColor: m.color }} />{m.short} (not Tessera; lookahead on purpose)</span>)}
           </div>
-          <div class="legend"><span><i class="sw" style={{ background: T.strat }} />Tessera</span><span><i class="sw dashed" style={{ borderColor: T.naive }} />{BANNER}</span></div>
-          <Chart label="Tessera vs naive harness equity" data={chart!.data} series={chart!.series} height={260} yFormat={usdShort} />
+          <Chart label="Tessera vs naive harness equity" data={chart.data} series={chart.series} height={280} yFormat={usdShort} />
         </section>
       )}
 
@@ -121,9 +152,4 @@ export function Lab({ config }: { config: UiConfig }) {
       </section>
     </>
   );
-}
-
-function diff(r: { t: RunResult; n: Naive }, k: string): number | null {
-  const a = r.n.metrics[k], b = r.t.metrics[k];
-  return a == null || b == null ? null : a - b;
 }
