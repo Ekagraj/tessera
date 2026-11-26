@@ -22,6 +22,7 @@ from tessera.metrics.returns import (
     compute_metrics,
     metrics_from_frames,
     monthly_returns,
+    period_metrics,
 )
 from tessera.runner.build import make_strategy, run_from_config
 from tessera.runner.cli import app
@@ -201,3 +202,18 @@ def test_monthly_returns_hand_computed() -> None:
     m = monthly_returns(portfolio)
     assert list(zip(m["year"], m["month"], strict=True)) == [(2020, 1), (2020, 2), (2020, 3)]
     assert m["ret"].tolist() == pytest.approx([0.10, -0.10, 0.0])
+
+
+def test_period_metrics_rebase_at_the_boundary_and_split_fills() -> None:
+    days = [to_epoch_ns(d) for d in ("2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07")]
+    portfolio = pd.DataFrame({"ts": days, "equity": [100.0, 110.0, 121.0, 133.1]})
+    fills = pd.DataFrame(
+        {"ts": [days[0], days[2]], "price": [10.0, 20.0], "qty": [1.0, 1.0], "cost": [1.0, 2.0]}
+    )
+    is_m = period_metrics(portfolio, fills, days[0], days[1])
+    oos = period_metrics(portfolio, fills, days[2], days[3])
+    assert is_m["total_return"] == pytest.approx(0.10)  # 110 / 100 - 1
+    assert oos["total_return"] == pytest.approx(133.1 / 110 - 1)  # rebased at 110, not 121
+    assert oos["n_periods"] == 2.0  # 110 -> 121 -> 133.1
+    assert (is_m["n_trades"], is_m["total_costs"]) == (1.0, 1.0)
+    assert (oos["n_trades"], oos["total_costs"]) == (1.0, 2.0)

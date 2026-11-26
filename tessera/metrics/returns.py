@@ -148,3 +148,26 @@ def monthly_returns(portfolio: pd.DataFrame) -> pd.DataFrame:
             "ret": ret.to_numpy(dtype=float),
         }
     )
+
+
+def period_metrics(
+    portfolio: pd.DataFrame,
+    fills: pd.DataFrame,
+    start_ts: int,
+    end_ts: int,
+    periods_per_year: int = TRADING_DAYS,
+) -> dict[str, float]:
+    """Headline metrics for the slice [start_ts, end_ts] of one run (e.g. in/out-of-sample).
+
+    Returns are **rebased at the boundary equity**: the last portfolio row before `start_ts`
+    is kept as the base, so the period's first return is measured from where the previous
+    period ended (with no earlier row, the period starts from its own first equity). Fills,
+    turnover and costs count only fills inside the period. One run is sliced, rather than
+    re-run per period, so positions and strategy state carry across the boundary.
+    """
+    ts = portfolio["ts"]
+    base = portfolio[ts < start_ts].tail(1)
+    rows = pd.concat([base, portfolio[(ts >= start_ts) & (ts <= end_ts)]], ignore_index=True)
+    if len(fills):
+        fills = fills[(fills["ts"] >= start_ts) & (fills["ts"] <= end_ts)]
+    return metrics_from_frames(rows, fills, periods_per_year)
