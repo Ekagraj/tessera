@@ -1,5 +1,6 @@
 // Native-vs-Pyodide parity for every exported run (spec: docs/WEB_UI_PROMPT.md, "Parity").
-// Records: exact (record_hash equal). Metrics: |a-b| <= 1e-12 + 1e-9*|b|.
+// Records: exact (record_hash equal). Metrics, including in/out-of-sample period metrics:
+// |a-b| <= 1e-12 + 1e-9*|b|. Warm-up length and first-order bar: exact.
 // On a record mismatch, prints which kinds/columns/rows differ, then exits 1.
 import { loadPyodide } from "pyodide";
 import { readFileSync, readdirSync } from "node:fs";
@@ -28,8 +29,14 @@ for (const entry of index) {
   const ms = performance.now() - t;
   const sameHash = got.record_hash === entry.record_hash;
   let worst = 0;
-  for (const [k, b] of Object.entries(entry.metrics)) {
-    const a = got.metrics[k];
+  const pairs = [
+    ...Object.entries(entry.metrics).map(([k, b]) => [k, b, got.metrics[k]]),
+    ...["is", "oos"].flatMap((p) => Object.entries(entry.periods[p]).map(([k, b]) => [`${p}.${k}`, b, got.periods[p][k]])),
+  ];
+  for (const f of ["warmup_bars", "first_order_bar"]) {
+    if (got[f] !== entry[f]) { metricFailures++; console.log(`  FAIL ${entry.id} ${f}: native ${entry[f]} pyodide ${got[f]}`); }
+  }
+  for (const [k, b, a] of pairs) {
     const d = a === null && b === null ? 0 : a === null || b === null ? Infinity : Math.abs(a - b);
     maxDiff[k] = Math.max(maxDiff[k] ?? 0, d);
     worst = Math.max(worst, d);
