@@ -23,3 +23,18 @@ describe("money", () => {
     expect(usdShort(950_000)).toBe("$950k");
   });
 });
+
+describe("deltas", () => {
+  it("differences between percentages are in pp", async () => {
+    const { pp } = await import("../src/format");
+    expect(pp(-0.1584)).toBe(`${MINUS}15.84 pp`);
+    expect(pp(0.00144, 3)).toBe("+0.144 pp");
+  });
+  it("colours good/bad only where direction means something", async () => {
+    const { deltaClass } = await import("../src/format");
+    expect(deltaClass(0.02, 1)).toBe("gain");
+    expect(deltaClass(-0.02, 1)).toBe("loss");
+    expect(deltaClass(-0.02, 0)).toBe("flat"); // e.g. lower vol: neutral, not red
+    expect(deltaClass(500, 0)).toBe("flat"); // e.g. higher costs: neutral, not green
+  });
+});

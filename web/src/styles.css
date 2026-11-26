@@ -98,7 +98,9 @@ table.metrics td { padding: 8px 12px; }
 .check .btn { margin-top: 8px; }
 .ev { margin-top: 6px; font-size: 11px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }
 .ev span:nth-child(odd) { color: var(--muted); }
-.ev span:nth-child(even) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev span:nth-child(even) { overflow-wrap: anywhere; }
+.ev span.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { margin: 4px 12px 0; font-size: 11px; color: var(--muted); }
 .badge { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .badge.cant, .badge.running { color: var(--strat); border-color: #5A4A1E; }
 .badge.pass { color: var(--gain); border-color: #1E4A3A; }

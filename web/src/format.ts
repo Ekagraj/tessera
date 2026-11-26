@@ -22,6 +22,20 @@ export function pct(x: number | null | undefined, digits = 2, withSign = false):
   return withSign ? signed(s, x) : (x < 0 ? MINUS : "") + s;
 }
 
+/** A difference between two fractions, in percentage points ("+1.23 pp"). */
+export function pp(x: number | null | undefined, digits = 2, withSign = true): string {
+  if (x == null || !Number.isFinite(x)) return "n/a";
+  const s = (Math.abs(x) * 100).toFixed(digits) + " pp";
+  return withSign ? signed(s, x) : (x < 0 ? MINUS : "") + s;
+}
+
+/** Colour class for a delta: good/bad only where direction has a meaning (good = +1 when
+ * higher is better), otherwise neutral. */
+export function deltaClass(d: number | null | undefined, good: 1 | 0): "gain" | "loss" | "flat" {
+  if (!good || d == null || !Number.isFinite(d) || d === 0) return "flat";
+  return d * good > 0 ? "gain" : "loss";
+}
+
 /** Dollar amount; sign goes before the $ ("+$657", "−$12"). */
 export function usd(x: number | null | undefined, digits = 0, withSign = false): string {
   if (x == null || !Number.isFinite(x)) return "n/a";

@@ -5,7 +5,7 @@ import { useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
 import { col, tsToSec, type RunResult, type UiConfig } from "./data";
-import { dir, glyph, num, pct, usdShort } from "./format";
+import { dir, glyph, num, pct, pp, usdShort } from "./format";
 import { call, pyStatus } from "./py";
 import { useSignal } from "./signal";
 import { T } from "./tokens";
@@ -95,7 +95,7 @@ export function Lab({ config }: { config: UiConfig }) {
         <section class="panel">
           <div class="ph"><span class="tab">Equity, both live</span>
             {(["total_return", "annualized_return"] as const).map((k) => (
-              <span class="muted small">Δ {k === "total_return" ? "total return" : "CAGR"} (naive − Tessera): <span class={dir(diff(res, k))}>{glyph(diff(res, k))} {pct(diff(res, k), 3, true)}</span></span>
+              <span class="muted small">Δ {k === "total_return" ? "total return" : "CAGR"} (naive − Tessera): <span class={dir(diff(res, k))}>{glyph(diff(res, k))} {pp(diff(res, k), 3)}</span></span>
             ))}
           </div>
           <div class="legend"><span><i class="sw" style={{ background: T.strat }} />Tessera</span><span><i class="sw dashed" style={{ borderColor: T.naive }} />{BANNER}</span></div>

@@ -38,3 +38,10 @@ describe("benchmark config", () => {
     expect(exportedId({ ...DEFAULTS, params: { fast: 10, slow: 40 } }, [entry])).toBeNull();
   });
 });
+
+describe("KPI delta semantics", () => {
+  it("only return, CAGR, Sharpe and max drawdown are good/bad coloured", async () => {
+    const { KPIS } = await import("../src/kpis");
+    expect(KPIS.filter((k) => k.good).map((k) => k.key).sort()).toEqual(["annualized_return", "max_drawdown", "sharpe"]);
+  });
+});

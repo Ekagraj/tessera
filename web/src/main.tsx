@@ -37,7 +37,8 @@ function App() {
   }, []);
 
   const frac = benchOpt === "same" ? strategyFrac(config) : 0.95;
-  const benchLabel = benchOpt === "same" ? `Buy & hold, same exposure (${Math.round(frac * 100)}%)` : "Buy & hold 95% (cap headroom)";
+  const benchLabel = benchOpt === "same" ? `Buy & hold, same initial exposure (${Math.round(frac * 100)}%)` : "Buy & hold 95% (cap headroom)";
+  const benchNote = `The hold buys ${Math.round(frac * 100)}% of initial cash once and then compounds; the strategy re-sizes to ${Math.round(strategyFrac(config) * 100)}% of initial cash on each entry.`;
   const bcfg = benchConfig(config, frac);
   const id = index && exportedId(config, index);
   const bid = index && exportedId(bcfg, index);
@@ -102,7 +103,7 @@ function App() {
               {run && (
                 <>
                   <p class="muted small">Showing {run.config.symbol} · {run.config.strategy} · {run.config.cost_bps} bps · {run.config.start} → {run.config.end}{source ? ` · ${source}` : ""}.</p>
-                  <RunView run={run} bench={bench} benchLabel={benchLabel} snapshotsReady={snapshots} />
+                  <RunView run={run} bench={bench} benchLabel={benchLabel} benchNote={benchNote} snapshotsReady={snapshots} />
                 </>
               )}
             </>
@@ -146,7 +147,7 @@ function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; be
       <div class="sect">Benchmark</div>
       <label class="f"><span>Buy &amp; hold exposure</span>
         <select value={p.benchOpt} onChange={(e) => p.setBenchOpt((e.target as HTMLSelectElement).value as "same" | "headroom")}>
-          <option value="same">Same exposure as strategy ({Math.round(strategyFrac(c) * 100)}%)</option>
+          <option value="same">Same initial exposure ({Math.round(strategyFrac(c) * 100)}%)</option>
           <option value="headroom">95% (cap headroom)</option>
         </select></label>
       <p class="muted small" title="Sized at the prior close, filled at the next open: if that open is more than 1/0.95 − 1 above the prior close (less with costs), the entry exceeds the 1× leverage cap and is rejected.">

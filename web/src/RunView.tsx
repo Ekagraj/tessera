@@ -4,24 +4,17 @@ import { useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
 import { col, dateOf, drawdown, rows, tsToSec, yearEnds, type RunResult } from "./data";
-import { dir, glyph, num, pct, usd, usdShort } from "./format";
+import { deltaClass, glyph, num, pct, usdShort } from "./format";
+import { KPIS } from "./kpis";
 import { StatePanel } from "./StatePanel";
 import { T } from "./tokens";
 
-const KPIS: { key: string; label: string; fmt: (x: number | null, s?: boolean) => string }[] = [
-  { key: "annualized_return", label: "CAGR", fmt: (x, s) => pct(x, 2, s) },
-  { key: "sharpe", label: "Sharpe", fmt: (x, s) => num(x, 2, s) },
-  { key: "max_drawdown", label: "Max DD", fmt: (x, s) => pct(x, 2, s) },
-  { key: "annualized_vol", label: "Vol", fmt: (x, s) => pct(x, 2, s) },
-  { key: "turnover", label: "Turnover", fmt: (x, s) => (x == null ? "n/a" : num(x, 1, s) + "×") },
-  { key: "total_costs", label: "Costs", fmt: (x, s) => usd(x, 0, s) },
-  { key: "n_trades", label: "Fills", fmt: (x, s) => num(x, 0, s) },
-];
+
 
 export function Kpis({ run, bench }: { run: RunResult; bench: RunResult | null }) {
   return (
     <div class="kpis" role="list" aria-label="Key metrics">
-      {KPIS.map(({ key, label, fmt }) => {
+      {KPIS.map(({ key, label, fmt, dfmt, good }) => {
         const a = run.metrics[key];
         const b = bench?.metrics[key];
         const d = a != null && b != null ? a - b : null;
@@ -29,8 +22,8 @@ export function Kpis({ run, bench }: { run: RunResult; bench: RunResult | null }
           <div class="kpi" role="listitem" key={key}>
             <div class="k">{label}</div>
             <div class="v num">{fmt(a)}</div>
-            <div class={`d num ${dir(d)}`}>
-              {d == null ? "Δ vs bench n/a" : `${glyph(d)} ${fmt(d, true)} vs bench`}
+            <div class={`d num ${deltaClass(d, good)}`}>
+              {d == null ? "Δ vs bench n/a" : `${good ? glyph(d) + " " : ""}${dfmt(d)} vs bench`}
             </div>
           </div>
         );
@@ -41,11 +34,12 @@ export function Kpis({ run, bench }: { run: RunResult; bench: RunResult | null }
 
 const RANGES: [string, number | null][] = [["1Y", 1], ["5Y", 5], ["10Y", 10], ["All", null]];
 
-export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel: string; snapshotsReady: number }) {
+export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel: string; benchNote: string; snapshotsReady: number }) {
   const { run, bench } = p;
   const [log, setLog] = useState(false);
   const [range, setRange] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
+  const [stratOnly, setStratOnly] = useState(false);
   const [playheadX, setPlayheadX] = useState<number | null>(null);
 
   const ts = run.records.portfolio.ts as string[];
@@ -57,24 +51,25 @@ export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel
     const be = col(bench.records.portfolio, "equity");
     return ts.map((t) => (m.has(t) ? be[m.get(t)!] : NaN));
   }, [run, bench]);
-  const eqData = useMemo<uPlot.AlignedData>(() => (beq ? [x, eq, beq] : [x, eq]), [x, eq, beq]);
+  const showB = beq && !stratOnly ? beq : null;
+  const eqData = useMemo<uPlot.AlignedData>(() => (showB ? [x, eq, showB] : [x, eq]), [x, eq, showB]);
   const eqSeries = useMemo<uPlot.Series[]>(
     () => [
       { label: "Strategy", stroke: T.strat, width: 2 },
-      ...(beq ? [{ label: p.benchLabel, stroke: T.bench, width: 1.5 }] : []),
+      ...(showB ? [{ label: p.benchLabel, stroke: T.bench, width: 1.5 }] : []),
     ],
-    [beq, p.benchLabel],
+    [showB, p.benchLabel],
   );
   const ddData = useMemo<uPlot.AlignedData>(
-    () => (beq ? [x, drawdown(eq), drawdown(beq)] : [x, drawdown(eq)]),
-    [x, eq, beq],
+    () => (showB ? [x, drawdown(eq), drawdown(showB)] : [x, drawdown(eq)]),
+    [x, eq, showB],
   );
   const ddSeries = useMemo<uPlot.Series[]>(
     () => [
       { label: "Strategy drawdown", stroke: T.loss, fill: "rgba(229,72,77,0.15)", width: 1 },
-      ...(beq ? [{ label: "Benchmark drawdown", stroke: T.bench, width: 1, dash: [4, 3] }] : []),
+      ...(showB ? [{ label: "Benchmark drawdown", stroke: T.bench, width: 1, dash: [4, 3] }] : []),
     ],
-    [beq],
+    [showB],
   );
   const xMin = range == null || !x.length ? null : x[x.length - 1] - range * 365.25 * 86400;
   const rejects = run.record_counts.reject;
@@ -96,6 +91,7 @@ export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel
               <button class="chip" aria-pressed={range === v} onClick={() => setRange(v)}>{l}</button>
             ))}
           </div>
+          <button class="chip" aria-pressed={stratOnly} onClick={() => setStratOnly(!stratOnly)}>Strategy only</button>
           <button class="chip" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>Table</button>
         </div>
         <div class="legend">
@@ -110,6 +106,7 @@ export function RunView(p: { run: RunResult; bench: RunResult | null; benchLabel
           )}
           <span class={rejects ? "warn" : "muted"}>Strategy rejects: {rejects}</span>
         </div>
+        {bench && <p class="note">{p.benchNote}</p>}
         {asTable ? (
           <YearTable ts={ts} eq={eq} beq={beq} />
         ) : (

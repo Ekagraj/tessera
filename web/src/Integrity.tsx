@@ -85,7 +85,7 @@ function Check(p: { title: string; what: string; st: State; hash?: boolean; chil
       {p.st.detail && (
         <div class="ev">
           {Object.entries(p.st.detail).map(([k, v]) => (
-            <><span>{k}</span><span class="num" title={v}>{p.hash ? v.slice(0, 16) + "…" : v}</span></>
+            <><span>{k}</span><span class={`num ${p.hash ? "trunc" : ""}`} title={v}>{v}</span></>
           ))}
         </div>
       )}
