@@ -9,6 +9,15 @@ import {
   benchConfig, col, dateOf, DEFAULT_SPLIT, exportedId, fetchJson, rankBy, STRATEGY_PARAMS, strategyLabel,
   SYMBOLS, tsToSec, type IndexEntry, type Periods, type RunResult, type Split, type UiConfig,
 } from "./data";
+
+/** What Compare needs per run: the index entry (metrics, periods, warm-up, counts) and the
+ * compact equity series. Full records are never downloaded here. */
+interface Summary { entry: Omit<IndexEntry, "id">; eq: { t: number[]; e: (number | null)[] } }
+
+function fromLiveRun(r: RunResult): Summary {
+  const { records, ...entry } = r;
+  return { entry, eq: { t: (records.portfolio.ts as string[]).map(tsToSec), e: col(records.portfolio, "equity") } };
+}
 import { num, pct } from "./format";
 import { call, pyStatus, ready } from "./py";
 import { useSignal } from "./signal";
@@ -65,7 +74,7 @@ export function Compare({ config, index, onSummary }: { config: UiConfig; index:
       : `Compare · ${oneStrategy === "ts_momentum_ls" ? "ts_momentum (L/S)" : oneStrategy} · 6 symbols · ${config.cost_bps} bps`);
   }, [mode, oneStrategy, config.symbol, config.cost_bps]);
 
-  const [runs, setRuns] = useState<Record<string, RunResult>>({});
+  const [runs, setRuns] = useState<Record<string, Summary>>({});
   const [status, setStatus] = useState("");
   const runKey = (s: Slot) => JSON.stringify(s.cfg);
   useEffect(() => {
@@ -76,9 +85,12 @@ export function Compare({ config, index, onSummary }: { config: UiConfig; index:
     setStatus(`Loading ${missing.length} run(s)…`);
     Promise.all(missing.map(async (s) => {
       const id = exportedId(s.cfg, index);
-      if (id) return [runKey(s), await fetchJson<RunResult>(`/data/runs/${id}.json`), false] as const;
+      if (id) {
+        const entry = index.find((e) => e.id === id)!;
+        return [runKey(s), { entry, eq: await fetchJson<Summary["eq"]>(`/data/equity/${id}.json`) }, false] as const;
+      }
       await ready;
-      return [runKey(s), await call<RunResult>("run", s.cfg, false), true] as const;
+      return [runKey(s), fromLiveRun(await call<RunResult>("run", s.cfg, false)), true] as const;
     })).then((got) => {
       if (!live) return;
       setRuns((r) => ({ ...r, ...Object.fromEntries(got.map(([k, v]) => [k, v])) }));
@@ -102,8 +114,7 @@ export function Compare({ config, index, onSummary }: { config: UiConfig; index:
     if (!todo.length) return;
     let live = true;
     Promise.all(todo.map(async (s) => {
-      const r = runs[runKey(s)];
-      const p = await call<Periods>("periods", s.cfg, r.records.portfolio, r.records.fill, fullSplit);
+      const p = await call<Periods>("periods_run", s.cfg, fullSplit);
       return [runKey(s) + splitKey, p] as const;
     })).then((got) => live && setCustom((c) => ({ ...c, ...Object.fromEntries(got) })));
     return () => { live = false; };
@@ -111,22 +122,21 @@ export function Compare({ config, index, onSummary }: { config: UiConfig; index:
   const periodsOf = (s: Slot): Periods | null => {
     const r = runs[runKey(s)];
     if (!r || !splitOk) return null;
-    return isDefault ? r.periods ?? null : custom[runKey(s) + splitKey] ?? null;
+    return isDefault ? r.entry.periods ?? null : custom[runKey(s) + splitKey] ?? null;
   };
 
   const shown = active.filter((s) => runs[runKey(s)]);
   const plotted = shown.filter(onChart);
   const chart = useMemo(() => {
     if (!plotted.length) return null;
-    const ts = runs[runKey(plotted[0])].records.portfolio.ts as string[];
+    const t0 = runs[runKey(plotted[0])].eq.t;
     const series = plotted.map((s) => {
-      const r = runs[runKey(s)];
-      const m = new Map((r.records.portfolio.ts as string[]).map((t, i) => [t, i]));
-      const e = col(r.records.portfolio, "equity");
-      return ts.map((t) => (m.has(t) ? e[m.get(t)!] / e[0] - 1 : NaN));
+      const { t, e } = runs[runKey(s)].eq;
+      const m = new Map(t.map((x, i) => [x, i]));
+      return t0.map((x) => (m.has(x) && e[m.get(x)!] != null ? e[m.get(x)!]! / e[0]! - 1 : NaN));
     });
     return {
-      data: [ts.map(tsToSec), ...series] as uPlot.AlignedData,
+      data: [t0, ...series] as uPlot.AlignedData,
       series: plotted.map((s) => ({ label: label(s, mode), stroke: s.color, width: s.bench ? 1.5 : 2, dash: s.dash })) as uPlot.Series[],
       boundary: new Date(`${split.oos_start}T21:00:00Z`).getTime() / 1000,
     };
@@ -194,7 +204,7 @@ const PERIOD_COLS: [string, string, (x: number | null) => string][] = [
   ["total_costs", "Costs", (x) => (x == null ? "n/a" : "$" + num(x, 0))],
 ];
 
-function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResult>; periodsOf: (s: Slot) => Periods | null; runKey: (s: Slot) => string }) {
+function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, Summary>; periodsOf: (s: Slot) => Periods | null; runKey: (s: Slot) => string }) {
   const ranked = p.slots.filter((s) => !s.bench);
   const per = new Map(p.slots.map((s) => [s, p.periodsOf(s)]));
   if ([...per.values()].some((x) => !x)) return <section class="panel"><p class="empty">In-sample / out-of-sample: computing…</p></section>;
@@ -205,12 +215,10 @@ function SplitTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResu
   const oosTop = [...ranked].sort((a, b) => oosRank.get(a)! - oosRank.get(b)!)[0];
   const split = per.get(p.slots[0])!.split;
   const warm = (s: Slot) => {
-    const r = p.runs[p.runKey(s)];
-    const ts = r.records.portfolio.ts as string[];
-    const first = r.first_order_bar;
+    const r = p.runs[p.runKey(s)].entry;
     const n = r.warmup_bars ?? 0;
     const flat = n === 0 ? "none" : `${n} bar${n === 1 ? "" : "s"}`;
-    return `${flat} · 1st order ${first != null ? dateOf(ts[first]) : "none"}`;
+    return `${flat} · 1st order ${r.first_order_ts ? dateOf(r.first_order_ts) : "none"}`;
   };
   return (
     <section class="panel">
@@ -262,9 +270,9 @@ const FULL_COLS: [string, string, (x: number | null) => string][] = [
   ["n_trades", "Fills", (x) => num(x, 0)],
 ];
 
-function FullTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResult>; runKey: (s: Slot) => string }) {
+function FullTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, Summary>; runKey: (s: Slot) => string }) {
   const [sort, setSort] = useState({ key: "sharpe", desc: true });
-  const m = (s: Slot) => p.runs[p.runKey(s)].metrics;
+  const m = (s: Slot) => p.runs[p.runKey(s)].entry.metrics;
   const sorted = p.slots.filter((s) => !s.bench).sort((a, b) => {
     const x = m(a)[sort.key] ?? -Infinity, y = m(b)[sort.key] ?? -Infinity;
     return sort.desc ? y - x : x - y;
@@ -286,13 +294,13 @@ function FullTable(p: { slots: Slot[]; mode: Mode; runs: Record<string, RunResul
           </tr></thead>
           <tbody>
             {rows.map((s) => {
-              const r = p.runs[p.runKey(s)];
+              const { entry: r, eq } = p.runs[p.runKey(s)];
               return (
                 <tr class={s.bench ? "bench" : ""}>
                   <td class="runname"><i class="sw" style={{ background: s.color }} />{label(s, p.mode)}{s.bench ? " (benchmark)" : ""}</td>
                   {FULL_COLS.map(([k, , f]) => <td class="num">{f(r.metrics[k])}</td>)}
                   <td class="num">{r.record_counts.reject}</td>
-                  <td><Spark values={col(r.records.portfolio, "equity")} color={s.color} /></td>
+                  <td><Spark values={eq.e.map((x) => x ?? NaN)} color={s.color} /></td>
                 </tr>
               );
             })}

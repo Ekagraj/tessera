@@ -23,6 +23,7 @@ export interface RunResult {
   monthly?: { year: number[]; month: number[]; ret: (number | null)[] };
   warmup_bars?: number;
   first_order_bar?: number | null;
+  first_order_ts?: string | null;
   periods?: Periods;
 }
 
