@@ -25,7 +25,7 @@ export function Chart(p: ChartProps) {
 
   useEffect(() => {
     const el = host.current!;
-    const axis = { stroke: T.muted, grid: { stroke: T.line, width: 1 }, ticks: { stroke: T.line, width: 1 }, font: "11px ui-monospace, SFMono-Regular, Menlo, monospace" };
+    const axis = { stroke: T.muted, grid: { stroke: T.line, width: 1 }, ticks: { stroke: T.line, width: 1 }, font: "11px \"JetBrains Mono\", ui-monospace, Menlo, monospace" };
     const opts: uPlot.Options = {
       width: el.clientWidth,
       height: p.height,
@@ -54,6 +54,8 @@ export function Chart(p: ChartProps) {
       },
     };
     plot.current = new uPlot(opts, p.data, el);
+    // Canvas text can't wait for web fonts; redraw axes once they're loaded.
+    document.fonts?.ready.then(() => plot.current?.redraw(false, true));
     const ro = new ResizeObserver(() => plot.current?.setSize({ width: el.clientWidth, height: p.height }));
     ro.observe(el);
     return () => {

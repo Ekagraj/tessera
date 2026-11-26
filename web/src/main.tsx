@@ -12,6 +12,12 @@ import { Lab } from "./Lab";
 import { call, pyStatus, ready } from "./py";
 import { RunView } from "./RunView";
 import { useSignal } from "./signal";
+// Self-hosted fonts, latin subset only (bundled by Vite; no third-party font requests).
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
 import "./styles.css";
 import { applyTokens } from "./tokens";
 
