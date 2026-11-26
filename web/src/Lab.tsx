@@ -121,6 +121,10 @@ export function Lab({ config }: { config: UiConfig }) {
             </tbody>
           </table>
         </div>
+        <p class="note pad">Lookahead can move results in either direction, and a lookahead bug is a bug either way. For example, reversal shorts after an up move. If its signal sees tomorrow's close, it shorts into a rise it already knows about and buys into a known fall, so it loses on every bar.</p>
+        {res && [res.t.metrics, ...res.n.map((n) => n.metrics)].some((m) => m.annualized_return == null) && (
+          <p class="note pad">n/a: final equity is at or below zero, so CAGR is undefined (tessera.metrics returns NaN).</p>
+        )}
       </section>
 
       {res && chart && (
