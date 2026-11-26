@@ -118,7 +118,7 @@ def test_vol_target_scales_the_sleeve_to_target_vol() -> None:
     closes = [100.0, 101.0, 99.0, 100.0]
     steps = _play(VolTarget(window=3), closes)
     assert steps[:3] == [[], [], []]  # flat for the first `window` bars
-    rets = [math.log(b / a) for a, b in zip(closes, closes[1:], strict=False)]
+    rets = [b / a - 1 for a, b in zip(closes, closes[1:], strict=False)]
     sigma = statistics.stdev(rets) * math.sqrt(252)
     w = min(1.0, 0.15 / sigma)
     assert 0 < w < 1  # this series is more volatile than 15%, so the sleeve is scaled down

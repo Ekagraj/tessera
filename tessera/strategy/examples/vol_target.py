@@ -4,7 +4,8 @@ It holds a long **sleeve** of at most `target_frac` of initial cash (10% by defa
 scales it so the sleeve targets `target_vol` annualised volatility. With the defaults, the
 sleeve targets 15% annualised vol, which is about 1.5% of the account at most.
 
-At each bar, from its own window of the last `window` daily log returns r_i = ln(c_i / c_{i-1}):
+At each bar, from its own window of the last `window` simple daily returns
+r_i = c_i / c_{i-1} - 1 (the same definition as `tessera.metrics`' pct_change):
   mean  = (1/n) * sum(r_i)
   stdev = sqrt( sum((r_i - mean)^2) / (n - 1) )          (sample stdev, ddof = 1)
   sigma = stdev * sqrt(252)                               (annualised)
@@ -13,7 +14,9 @@ At each bar, from its own window of the last `window` daily log returns r_i = ln
 It orders the delta (target - held) only on first entry or when |delta| > band * target, so
 small daily drifts don't churn. It needs `window` returns (window + 1 closes), so it is flat for
 the first `window` bars. Exposure is always between 0 and target_frac, so the 1x cap never binds.
-The stdev is computed in plain Python with exactly the formula above (no numpy).
+The stdev is computed in plain Python with exactly the formula above (no numpy). Only
+division, subtraction and sqrt are used, all correctly rounded under IEEE 754, so the result is
+bit-identical on every platform (log returns were dropped for this reason, decision D49).
 
 Defaults: `window=20` (about one trading month) and `target_vol=0.15` (a conventional
 equity-like volatility target) are fixed a priori and not tuned on this data (decision D49).
@@ -36,7 +39,8 @@ def sample_stdev(xs: list[float]) -> float:
     if n < 2:
         return 0.0
     mean = sum(xs) / n
-    return math.sqrt(sum((x - mean) ** 2 for x in xs) / (n - 1))
+    # (x - mean) * (x - mean), not ** 2: CPython's float ** goes through libm pow().
+    return math.sqrt(sum((x - mean) * (x - mean) for x in xs) / (n - 1))
 
 
 class VolTarget:
@@ -65,7 +69,7 @@ class VolTarget:
         prev, self._prev_close = self._prev_close, event.close
         if prev is None:
             return []
-        self._returns.append(math.log(event.close / prev))
+        self._returns.append(event.close / prev - 1.0)
         if len(self._returns) < (self._returns.maxlen or 0):
             return []  # warm-up
 
