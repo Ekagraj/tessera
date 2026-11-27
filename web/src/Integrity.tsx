@@ -1,7 +1,8 @@
 /** Owns the integrity rail: three checks, each backed by a real computation in Pyodide.
  * States: PASS, FAIL, RUNNING, or CAN'T RUN HERE (never a static checkmark). */
 import { useEffect, useState } from "preact/hooks";
-import { dateOf, type RunResult } from "./data";
+import { dateOf, type DataProvenance, type RunResult } from "./data";
+import { DataProvenanceInfo } from "./DataProvenance";
 import { num } from "./format";
 import { call, pyStatus, ready } from "./py";
 import { useSignal } from "./signal";
@@ -9,7 +10,7 @@ import { useSignal } from "./signal";
 type State = { s: "cant" | "running" | "pass" | "fail"; detail?: Record<string, string>; note?: string };
 const CANT: State = { s: "cant", note: "Python runtime not ready yet" };
 
-export function Integrity(p: { run: RunResult; onSnapshots: (n: number) => void; goLab: () => void }) {
+export function Integrity(p: { run: RunResult; onSnapshots: (n: number) => void; goLab: () => void; dataProv: DataProvenance | null }) {
   const py = useSignal(pyStatus);
   const [acct, setAcct] = useState<State>(CANT);
   const [replay, setReplay] = useState<State>(CANT);
@@ -70,6 +71,8 @@ export function Integrity(p: { run: RunResult; onSnapshots: (n: number) => void;
         <p class="muted small">The record hash is <b>new (UI only)</b>: SHA-256 of the canonical record serialization. It is not a manifest.json field.</p>
         <button class="btn small" onClick={() => navigator.clipboard?.writeText(p.run.record_hash)}>Copy record hash</button>
       </div>
+      <div class="sect">Data provenance</div>
+      <div class="check"><DataProvenanceInfo p={p.dataProv} /></div>
     </aside>
   );
 }

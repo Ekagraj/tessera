@@ -5,9 +5,10 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import { Chart } from "./Chart";
+import { DataProvenanceInfo } from "./DataProvenance";
 import {
   benchConfig, col, dateOf, DEFAULT_SPLIT, exportedId, fetchJson, rankBy, STRATEGY_PARAMS, strategyLabel,
-  SYMBOLS, tsToSec, type IndexEntry, type Periods, type RunResult, type Split, type UiConfig,
+  SYMBOLS, tsToSec, type DataProvenance, type IndexEntry, type Periods, type RunResult, type Split, type UiConfig,
 } from "./data";
 
 /** What Compare needs per run: the index entry (metrics, periods, warm-up, counts) and the
@@ -56,7 +57,7 @@ function symbolSlots(base: UiConfig, strategy: string): Slot[] {
 
 const label = (s: Slot, mode: Mode) => (mode === "symbols" ? s.cfg.symbol : strategyLabel(s.cfg));
 
-export function Compare({ config, index, onSummary }: { config: UiConfig; index: IndexEntry[] | null; onSummary: (s: string) => void }) {
+export function Compare({ config, index, onSummary, dataProv }: { config: UiConfig; index: IndexEntry[] | null; onSummary: (s: string) => void; dataProv: DataProvenance | null }) {
   const py = useSignal(pyStatus);
   const [mode, setMode] = useState<Mode>("strategies");
   const [oneStrategy, setOneStrategy] = useState("vol_target");
@@ -190,6 +191,10 @@ export function Compare({ config, index, onSummary }: { config: UiConfig; index:
 
       {shown.length > 0 && <SplitTable slots={shown} mode={mode} runs={runs} periodsOf={periodsOf} runKey={runKey} />}
       {shown.length > 0 && <FullTable slots={shown} mode={mode} runs={runs} runKey={runKey} />}
+      <section class="panel" aria-label="Data provenance">
+        <div class="ph"><span class="tab">Where this data came from</span><span class="muted small">pre-computed runs are native exports; anything you change runs live in your browser</span></div>
+        <div class="pb"><DataProvenanceInfo p={dataProv} compact /></div>
+      </section>
     </>
   );
 }

@@ -42,6 +42,19 @@ export interface IndexEntry extends Omit<RunResult, "records"> {
   full_records?: boolean; // true only for the deployed default Run detail view
 }
 
+/** What produced the exported data (from index.json), so it can be regenerated exactly. */
+export interface DataProvenance {
+  git_commit: string | null;
+  clean: boolean;
+  uncommitted_data_affecting_changes: string[];
+  data_hash: string;
+  data_files: string[];
+  export_script: { path: string; format_version: number; sha256: string };
+  versions: Record<string, string>;
+  regenerate: string;
+}
+export interface IndexFile { provenance: DataProvenance; runs: IndexEntry[] }
+
 /** Where a Run detail run's records came from, and whether they match the stored native hash. */
 export type Provenance =
   | { kind: "native" }

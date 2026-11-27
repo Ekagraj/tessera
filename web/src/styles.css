@@ -199,3 +199,6 @@ tr.bench td.num { opacity: .85; }
 .prov { margin: -6px 0 0; }
 .computing .spin { display: inline-block; animation: spin 1.2s linear infinite; color: var(--strat); }
 @keyframes spin { to { transform: rotate(360deg); } }
+.dataprov .ev span.trunc a { color: var(--strat); }
+.dataprov.compact .ev { max-width: 720px; }
+.dataprov code { font-size: 11px; }

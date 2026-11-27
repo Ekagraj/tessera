@@ -6,7 +6,7 @@ import { Caught } from "./Caught";
 import { Compare } from "./Compare";
 import {
   benchConfig, DEFAULTS, strategyLabel, exportedId, fetchJson, STRATEGY_PARAMS, strategyFrac, SYMBOLS,
-  type IndexEntry, type Provenance, type RunResult, type UiConfig,
+  type DataProvenance, type IndexEntry, type IndexFile, type Provenance, type RunResult, type UiConfig,
 } from "./data";
 import { Integrity } from "./Integrity";
 import { Lab } from "./Lab";
@@ -29,6 +29,7 @@ const route = (): Route => (["run", "compare", "lab", "caught"].includes(locatio
 function App() {
   const [page, setPage] = useState<Route>(route());
   const [index, setIndex] = useState<IndexEntry[] | null>(null);
+  const [dataProv, setDataProv] = useState<DataProvenance | null>(null);
   const [config, setConfig] = useState<UiConfig>(DEFAULTS);
   const [benchOpt, setBenchOpt] = useState<"same" | "headroom">("same");
   const [run, setRun] = useState<RunResult | null>(null);
@@ -41,7 +42,10 @@ function App() {
   useEffect(() => {
     const f = () => setPage(route());
     addEventListener("hashchange", f);
-    fetchJson<IndexEntry[]>("/data/index.json").then(setIndex, (e: Error) => setStatus(e.message));
+    fetchJson<IndexFile>("/data/index.json").then(
+      (f) => { setIndex(f.runs); setDataProv(f.provenance); },
+      (e: Error) => setStatus(e.message),
+    );
     return () => removeEventListener("hashchange", f);
   }, []);
 
@@ -117,7 +121,7 @@ function App() {
         <main>
           {page === "caught" && <Caught />}
           {page === "lab" && <Lab config={config} />}
-          {page === "compare" && <Compare config={config} index={index} onSummary={setCompareSummary} />}
+          {page === "compare" && <Compare config={config} index={index} onSummary={setCompareSummary} dataProv={dataProv} />}
           {page === "run" && (
             <>
               {status === "custom" ? (
@@ -144,7 +148,7 @@ function App() {
             </>
           )}
         </main>
-        {page === "run" && run && <Integrity run={run} onSnapshots={setSnapshots} goLab={() => go("lab")} />}
+        {page === "run" && run && <Integrity run={run} onSnapshots={setSnapshots} goLab={() => go("lab")} dataProv={dataProv} />}
       </div>
     </>
   );
