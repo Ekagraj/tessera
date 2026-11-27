@@ -7,3 +7,5 @@ native_runs/
 test-results/
 playwright-report/
 .vercel/
+.vercel
+.env*
