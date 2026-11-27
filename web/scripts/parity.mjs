@@ -45,7 +45,7 @@ for (const entry of index) {
   console.log(`${entry.id.padEnd(30)} records ${sameHash ? "EQUAL" : "DIFFER"}  max metric |diff| ${worst.toExponential(2)}  (${ms.toFixed(0)} ms)`);
   if (!sameHash) {
     recordFailures++;
-    const native = JSON.parse(readFileSync(new URL(`data/runs/${entry.id}.json`, PUB))).records;
+    const native = JSON.parse(readFileSync(new URL(`../native_runs/${entry.id}.json`, import.meta.url))).records;
     for (const kind of Object.keys(native)) {
       for (const col of new Set([...Object.keys(native[kind]), ...Object.keys(got.records[kind])])) {
         const x = native[kind][col] ?? [], y = got.records[kind][col] ?? [];

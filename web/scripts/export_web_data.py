@@ -5,7 +5,12 @@ gitignored):
   web/public/data/index.json        one entry per run: config, record hash, counts, metrics,
                                     in/out-of-sample periods, warm-up and first order
   web/public/data/equity/<id>.json  compact equity series for Compare's chart (cents, display only)
-  web/public/data/runs/<id>.json    that run's full columnar records (Run detail and replay only)
+  web/public/data/runs/<id>.json    full columnar records, ONLY for the default Run detail view
+                                    (AAPL ma_crossover 5 bps and its 10% benchmark); every other
+                                    Run detail view is computed live in Pyodide and must match the
+                                    record_hash in index.json
+  web/native_runs/<id>.json         full records for all runs, local only (never deployed): what
+                                    scripts/parity.mjs diffs against when a hash mismatches
   web/public/data/csv/<SYM>.csv    the input bars, for in-browser re-runs
   web/public/py/bundle.zip         tessera/ + web/py + the reference harness, for Pyodide
 
@@ -75,9 +80,16 @@ def configs() -> list[dict]:
     return out
 
 
+# The only runs whose full records are deployed: the Run detail page's default view.
+DEPLOYED_FULL = {"ma_crossover-AAPL-5", "buy_and_hold-0.1-AAPL-5"}
+
+
 def main() -> None:
     data = WEB / "public" / "data"
+    native = WEB / "native_runs"
     shutil.rmtree(data, ignore_errors=True)
+    shutil.rmtree(native, ignore_errors=True)
+    native.mkdir()
     (data / "runs").mkdir(parents=True)
     (data / "equity").mkdir()
     (data / "csv").mkdir()
@@ -87,11 +99,15 @@ def main() -> None:
     for ui in configs():
         result = webapi.run(ui)
         rid = run_id(ui)
-        (data / "runs" / f"{rid}.json").write_text(webapi._dumps(result))
+        full = webapi._dumps(result)
+        (native / f"{rid}.json").write_text(full)
+        if rid in DEPLOYED_FULL:
+            (data / "runs" / f"{rid}.json").write_text(full)
         (data / "equity" / f"{rid}.json").write_text(webapi._dumps(webapi.equity_summary(result)))
         keys = ("config", "record_hash", "record_counts", "metrics", "periods", "warmup_bars")
         index.append(
-            {k: result[k] for k in (*keys, "first_order_bar", "first_order_ts")} | {"id": rid}
+            {k: result[k] for k in (*keys, "first_order_bar", "first_order_ts")}
+            | {"id": rid, "full_records": rid in DEPLOYED_FULL}
         )
         first = result["first_order_bar"]
         assert first is None or first >= result["warmup_bars"], (rid, first)
@@ -112,7 +128,8 @@ def main() -> None:
             WEB / "reference" / "naive_backtest.py",
         ]:
             z.write(f, f.name)
-    print(f"{len(index)} runs exported")
+    assert sum(e["full_records"] for e in index) == len(DEPLOYED_FULL), "default run missing"
+    print(f"{len(index)} runs exported ({len(DEPLOYED_FULL)} with deployed full records)")
 
 
 if __name__ == "__main__":
