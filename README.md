@@ -268,16 +268,18 @@ npm run parity                                # all 96 exported runs re-run in P
   both tables; a survivorship-free universe (including the failures) would score lower. Read the
   numbers as an optimistic ceiling on what these strategies could have done, not an estimate of what
   they would have done.
-- **`ma_crossover` dodged 2008; it did not survive it.** At 5 bps, `ma_crossover` (10/50) held an
-  AAPL position on only **34.8% of 2008 trading days** (88 of 253). It was flat for the rest,
-  sitting out most of the crash, which is why its twenty-year max drawdown is a mild **−4.16%**.
-  "20 years including the financial crisis" should not be read as evidence of robustness *through*
-  the crisis: the strategy mostly avoided being invested during it, rather than weathering it. This
-  is specific to `ma_crossover`: `ts_momentum` (long/flat) held AAPL on 181 of 253 days in 2008
-  (71.5%), and its long/short variant was positioned on all 253. Counts come from each run's fill
-  records.
-- **10% sizing.** Every strategy holds at most about 10% of starting capital per position, so
-  returns are small and the rest of the account sits in cash earning nothing. That keeps the
+- **`ma_crossover` mostly sat out 2008.** At 5 bps, `ma_crossover` (10/50) held an AAPL position
+  on only **34.8% of 2008 trading days** (88 of 253). By comparison, `ts_momentum` (long/flat)
+  held AAPL on 181 of 253 days (71.5%), and its long/short variant on all 253. So "20 years
+  including the financial crisis" is not evidence that `ma_crossover` is robust *through* a crisis:
+  it was mostly not invested during this one. Its mild twenty-year max drawdown of **−4.16%** is not
+  a 2008 effect either. It ran from a peak on 2006-01-13 to a trough on **2006-08-09**, and it is
+  small mainly because of the **10% sizing**: the position was never more than 20.4% of equity
+  (6.0% on average). `ts_momentum`'s worst drawdown (−11.93%) also falls outside 2008, from
+  2012-09-19 to 2014-01-30. Counts, dates and exposures come from each run's records.
+- **10% sizing.** Every strategy sizes a position to 10% of starting capital when it enters (its
+  value then drifts with the price), so returns are small and the rest of the account sits in
+  cash earning nothing. That keeps the
   comparison about the signals, not leverage, but it makes absolute returns unrepresentative of a
   fully invested book, and it is why the buy-and-hold benchmarks are shown at both 10% and 95%.
 - **The timestamp convention.** Daily bars are stamped at the 16:00 ET session close, converted to
