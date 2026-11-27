@@ -1,12 +1,12 @@
 /** Owns the app shell: routing, the run config, loading exported or in-browser runs, and
  * the layout (config panel, main view, integrity rail). */
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Caught } from "./Caught";
 import { Compare } from "./Compare";
 import {
   benchConfig, DEFAULTS, strategyLabel, exportedId, fetchJson, STRATEGY_PARAMS, strategyFrac, SYMBOLS,
-  type IndexEntry, type RunResult, type UiConfig,
+  type IndexEntry, type Provenance, type RunResult, type UiConfig,
 } from "./data";
 import { Integrity } from "./Integrity";
 import { Lab } from "./Lab";
@@ -52,19 +52,38 @@ function App() {
   const id = index && exportedId(config, index);
   const bid = index && exportedId(bcfg, index);
 
+  const [prov, setProv] = useState<{ run: Provenance; bench: Provenance } | null>(null);
+  const loaded = useRef<string | null>(null);
+
+  // Full records are fetched only when Run detail opens, never on the Compare landing page.
+  // Only the default view's records are deployed; any other pre-computed view is computed live
+  // in Pyodide and must reproduce the record hash stored in index.json.
   useEffect(() => {
-    if (!index) return;
+    if (!index || page !== "run") return;
+    const key = JSON.stringify([id, bid, id ? null : config]);
+    if (loaded.current === key) return;
+    loaded.current = key;
     setSnapshots(0);
-    if (id && bid) {
-      setStatus("Loading exported run");
-      Promise.all([fetchJson<RunResult>(`/data/runs/${id}.json`), fetchJson<RunResult>(`/data/runs/${bid}.json`)]).then(
-        ([r, b]) => { setRun(r); setBench(b); setStatus(""); },
-        (e: Error) => setStatus(e.message),
-      );
-    } else {
+    if (!(id && bid)) {
       setStatus("custom");
+      return;
     }
-  }, [index, id, bid]);
+    const load = async (entryId: string): Promise<[RunResult, Provenance]> => {
+      const entry = index.find((e) => e.id === entryId)!;
+      if (entry.full_records) return [await fetchJson<RunResult>(`/data/runs/${entryId}.json`), { kind: "native" }];
+      await ready;
+      const r = await call<RunResult>("run", entry.config, false);
+      return [r, { kind: "live", stored: entry.record_hash, got: r.record_hash }];
+    };
+    const needsPython = !index.find((e) => e.id === id)?.full_records || !index.find((e) => e.id === bid)?.full_records;
+    setStatus(needsPython ? "computing" : "Loading exported run");
+    let live = true;
+    Promise.all([load(id), load(bid)]).then(
+      ([[r, pr], [b, pb]]) => { if (!live) return; setRun(r); setBench(b); setProv({ run: pr, bench: pb }); setStatus(""); },
+      (e: Error) => live && setStatus(`Run failed: ${e.message}`),
+    );
+    return () => { live = false; };
+  }, [index, id, bid, page]);
 
   const runInBrowser = async () => {
     setStatus("Running in browser…");
@@ -72,12 +91,12 @@ function App() {
       await ready;
       const r = await call<RunResult>("run", config, false);
       const b = await call<RunResult>("run", bcfg, false);
-      setRun(r); setBench(b); setStatus("");
+      setRun(r); setBench(b); setProv({ run: { kind: "custom" }, bench: { kind: "custom" } }); setStatus("");
     } catch (e) { setStatus(`Run failed: ${(e as Error).message}`); }
   };
 
   const go = (r: Route) => { location.hash = r; };
-  const source = status === "custom" ? null : id ? "exported native run" : "in-browser run";
+
   return (
     <>
       <header class="top">
@@ -109,10 +128,16 @@ function App() {
                   </button>
                   {run && <p class="muted small">Showing the previous run below until you run this one.</p>}
                 </div></section>
+              ) : status === "computing" ? (
+                <section class="panel computing" aria-live="polite"><div class="pb">
+                  <p><span class="spin" aria-hidden="true">◐</span> Computing this run live in your browser.</p>
+                  <p class="muted small">The site stores full records only for the default view; every other view is re-run with the real engine and checked against the record hash stored for it. Python: {py.state === "ready" ? "ready, running…" : py.text}.</p>
+                </div></section>
               ) : status ? <p class="muted">{status}</p> : null}
               {run && (
                 <>
-                  <p class="muted small">Showing {run.config.symbol} · {run.config.strategy} · {run.config.cost_bps} bps · {run.config.start} → {run.config.end}{source ? ` · ${source}` : ""}.</p>
+                  <p class="muted small">Showing {run.config.symbol} · {strategyLabel(run.config)} · {run.config.cost_bps} bps · {run.config.start} → {run.config.end}.</p>
+                  {prov && <ProvenanceLine prov={prov} />}
                   <RunView run={run} bench={bench} benchLabel={benchLabel} benchNote={benchNote} benchCfg={bcfg} snapshotsReady={snapshots} />
                 </>
               )}
@@ -123,6 +148,17 @@ function App() {
       </div>
     </>
   );
+}
+
+function ProvenanceLine({ prov }: { prov: { run: Provenance; bench: Provenance } }) {
+  const one = (label: string, p: Provenance) => {
+    if (p.kind === "native") return <span>{label}: exported native records</span>;
+    if (p.kind === "custom") return <span>{label}: computed live (custom config, no stored hash)</span>;
+    return p.got === p.stored
+      ? <span class="gain">{label}: ✓ replayed live, hash matches ({p.got.slice(0, 12)}…)</span>
+      : <span class="loss">{label}: ✕ FAIL, live hash {p.got.slice(0, 12)}… ≠ stored {p.stored.slice(0, 12)}…</span>;
+  };
+  return <p class="prov small" role="status">{one("Strategy", prov.run)} · {one("Benchmark", prov.bench)}</p>;
 }
 
 function ConfigPanel(p: { config: UiConfig; setConfig: (c: UiConfig) => void; benchOpt: string; setBenchOpt: (v: "same" | "headroom") => void; compare: boolean }) {

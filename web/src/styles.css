@@ -196,3 +196,6 @@ table.split-table .stick1 { left: 0; min-width: 36px; }
 table.split-table .stick2 { left: 36px; box-shadow: 1px 0 0 var(--line); }
 tr.bench td { color: var(--muted); }
 tr.bench td.num { opacity: .85; }
+.prov { margin: -6px 0 0; }
+.computing .spin { display: inline-block; animation: spin 1.2s linear infinite; color: var(--strat); }
+@keyframes spin { to { transform: rotate(360deg); } }

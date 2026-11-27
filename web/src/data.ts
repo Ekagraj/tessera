@@ -39,7 +39,14 @@ export function rankBy<T>(items: T[], value: (t: T) => number | null | undefined
 
 export interface IndexEntry extends Omit<RunResult, "records"> {
   id: string;
+  full_records?: boolean; // true only for the deployed default Run detail view
 }
+
+/** Where a Run detail run's records came from, and whether they match the stored native hash. */
+export type Provenance =
+  | { kind: "native" }
+  | { kind: "live"; stored: string; got: string }
+  | { kind: "custom" };
 
 export const SYMBOLS = ["AAPL", "MSFT", "JPM", "XOM", "KO", "NVDA"];
 export const DEFAULTS: UiConfig = {

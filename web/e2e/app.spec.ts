@@ -73,6 +73,26 @@ test("Lookahead Lab: the cheat run raises AttributeError (PASS)", async ({ page 
   await expect(page.locator("section:has-text('Live cheat run') .badge")).toHaveText(/PASS/);
 });
 
+test("Compare landing page never downloads full-record files", async ({ page }) => {
+  const runFiles: string[] = [];
+  page.on("request", (r) => r.url().includes("/data/runs/") && runFiles.push(r.url()));
+  await page.goto("/");
+  await expect(page.locator("table.split-table tbody tr")).toHaveCount(8);
+  await page.waitForTimeout(1000);
+  expect(runFiles).toEqual([]);
+});
+
+test("Run detail: default view uses native records; any other view is replayed live and hash-checked", async ({ page }) => {
+  await page.goto("/#run");
+  await expect(page.locator(".prov")).toContainText("Strategy: exported native records", { timeout: 30_000 });
+  await page.getByLabel("Symbol").selectOption("MSFT");
+  await expect(page.locator(".computing")).toContainText("Computing this run live");
+  const prov = page.locator(".prov");
+  await expect(prov).toContainText("Strategy: ✓ replayed live, hash matches", { timeout: PY_READY });
+  await expect(prov).toContainText("Benchmark: ✓ replayed live, hash matches");
+  await expect(prov).not.toContainText("FAIL");
+});
+
 test("phone screenshots for review", async ({ page }, info) => {
   test.skip(info.project.name !== "phone-390", "phone only");
   for (const hash of ["compare", "run", "lab", "caught"]) {
