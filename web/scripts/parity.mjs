@@ -6,7 +6,8 @@ import { loadPyodide } from "pyodide";
 import { readFileSync, readdirSync } from "node:fs";
 
 const PUB = new URL("../public/", import.meta.url);
-const index = JSON.parse(readFileSync(new URL("data/index.json", PUB)));
+const { provenance, runs: index } = JSON.parse(readFileSync(new URL("data/index.json", PUB)));
+console.log(`data: commit ${provenance.git_commit} clean=${provenance.clean} data_hash ${provenance.data_hash.slice(0, 16)} export v${provenance.export_script.format_version}`);
 const t0 = performance.now();
 const py = await loadPyodide();
 await py.loadPackage(["numpy", "pandas", "tzdata"], { messageCallback: () => {} });

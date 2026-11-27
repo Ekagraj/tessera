@@ -2,8 +2,10 @@
 
 Run from the repo root: `python3 web/scripts/export_web_data.py`. It writes (all generated,
 gitignored):
-  web/public/data/index.json        one entry per run: config, record hash, counts, metrics,
-                                    in/out-of-sample periods, warm-up and first order
+  web/public/data/index.json        {"provenance": ..., "runs": [...]}: what produced the data
+                                    (git commit, input data hash, export script version and hash,
+                                    library versions) and one entry per run: config, record hash,
+                                    counts, metrics, in/out-of-sample periods, warm-up, first order
   web/public/data/equity/<id>.json  compact equity series for Compare's chart (cents, display only)
   web/public/data/runs/<id>.json    full columnar records, ONLY for the default Run detail view
                                     (AAPL ma_crossover 5 bps and its 10% benchmark); every other
@@ -24,7 +26,9 @@ paint comes from these files, i.e. from real program output.
 
 from __future__ import annotations
 
+import hashlib
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -34,6 +38,40 @@ WEB = ROOT / "web"
 sys.path[:0] = [str(ROOT), str(WEB / "py"), str(WEB / "reference")]
 
 import webapi  # noqa: E402
+
+from tessera.runner.manifest import data_hash, git_commit, library_versions  # noqa: E402
+
+# Bump when the shape or meaning of the exported files changes.
+EXPORT_FORMAT_VERSION = 2
+# Tracked paths whose uncommitted edits would make the export differ from its recorded commit.
+DATA_AFFECTING = ["tessera", "data", "web/py", "web/reference", "web/scripts", "pyproject.toml"]
+
+
+def provenance(symbols: list[str]) -> dict[str, object]:
+    """What produced this data, so anyone can regenerate it exactly."""
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no", "--", *DATA_AFFECTING],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=False,
+    ).stdout.splitlines()
+    script = Path(__file__)
+    return {
+        "git_commit": git_commit(),
+        "clean": not status,
+        "uncommitted_data_affecting_changes": [line[3:] for line in status],
+        "data_hash": data_hash([ROOT / "data" / f"{s}.csv" for s in symbols]),
+        "data_files": [f"data/{s}.csv" for s in sorted(symbols)],
+        "export_script": {
+            "path": script.relative_to(ROOT).as_posix(),
+            "format_version": EXPORT_FORMAT_VERSION,
+            "sha256": hashlib.sha256(script.read_bytes()).hexdigest(),
+        },
+        "versions": library_versions(),
+        "regenerate": "git checkout <git_commit> && cd web && npm run export",
+    }
+
 
 SYMBOLS = ["AAPL", "MSFT", "JPM", "XOM", "KO", "NVDA"]
 BASE = {"start": "2005-01-03", "end": "2024-12-31", "cash": 100_000.0, "seed": 0}
@@ -112,7 +150,14 @@ def main() -> None:
         first = result["first_order_bar"]
         assert first is None or first >= result["warmup_bars"], (rid, first)
         print(f"{rid:32s} {result['record_hash'][:12]} rejects={result['record_counts']['reject']}")
-    (data / "index.json").write_text(webapi._dumps(index))
+    prov = provenance(SYMBOLS)
+    (data / "index.json").write_text(webapi._dumps({"provenance": prov, "runs": index}))
+    if not prov["clean"]:
+        print(
+            "WARNING: uncommitted data-affecting changes:",
+            prov["uncommitted_data_affecting_changes"],
+        )
+        print("         this export is NOT reproducible from its recorded commit; don't deploy it.")
 
     for symbol in SYMBOLS:
         shutil.copy(ROOT / "data" / f"{symbol}.csv", data / "csv" / f"{symbol}.csv")
@@ -130,6 +175,7 @@ def main() -> None:
             z.write(f, f.name)
     assert sum(e["full_records"] for e in index) == len(DEPLOYED_FULL), "default run missing"
     print(f"{len(index)} runs exported ({len(DEPLOYED_FULL)} with deployed full records)")
+    print(f"commit {prov['git_commit']} clean={prov['clean']} data_hash {prov['data_hash'][:16]}")
 
 
 if __name__ == "__main__":
