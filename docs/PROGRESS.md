@@ -23,7 +23,7 @@ I update this after every task. It is written to be read top-to-bottom by someon
 (you, an interviewer, future-me) who has never seen the code.
 
 > **Continuing the project in a fresh session?** See
-> [`SESSION_HANDOFF.md`](SESSION_HANDOFF.md) — it records the exact per-task
+> [`SESSION_HANDOFF.md`](process/SESSION_HANDOFF.md) — it records the exact per-task
 > workflow (explain-first vs. just-implement, verify, decisions log, learning
 > guide, quiz, commit rules) so the work continues in the same style.
 
@@ -62,7 +62,7 @@ Legend: ✅ done · 🔨 in progress · ⬜ not started
 | 12 | Margin / leverage check (`portfolio/`, `core/`) | ✅ | Closes D35 (the only real return-inflation vector): the engine rejects a fill that would push gross exposure above `max_leverage × equity` (default 1×), dropping the order and emitting seam-6's `reject` record. Covers shorts; de-risking always allowed. Pure predicate `accounting.admits_fill`. Zero rejections + identical metrics on the grid. 63 tests pass. |
 
 **Right now:** Tasks 0–12, the validation suite and the README are complete and committed on
-`main` (pushed to `origin`, at `607852b`). The **web UI** (Task 13, spec `docs/WEB_UI_PROMPT.md`)
+`main` (pushed to `origin`, at `607852b`). The **web UI** (Task 13, spec `docs/process/WEB_UI_PROMPT.md`)
 is built on branch `frontend`, not pushed: the Compare page (six strategy variants or one strategy
 across six symbols, as independent runs, with an adjustable in/out-of-sample split ranked by
 in-sample Sharpe), Run detail, Lookahead Lab and What we caught. It added three strategies with

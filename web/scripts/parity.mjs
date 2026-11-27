@@ -1,4 +1,4 @@
-// Native-vs-Pyodide parity for every exported run (spec: docs/WEB_UI_PROMPT.md, "Parity").
+// Native-vs-Pyodide parity for every exported run (spec: docs/process/WEB_UI_PROMPT.md, "Parity").
 // Records: exact (record_hash equal). Metrics, including in/out-of-sample period metrics:
 // |a-b| <= 1e-12 + 1e-9*|b|. Warm-up length and first-order bar: exact.
 // On a record mismatch, prints which kinds/columns/rows differ, then exits 1.

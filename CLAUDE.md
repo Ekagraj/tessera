@@ -87,7 +87,7 @@ so give me the raw material rather than the finished paragraph.
 
 ## Current state
 
-**Resuming a session?** Read `docs/SESSION_HANDOFF.md` first — it records what's
+**Resuming a session?** Read `docs/process/SESSION_HANDOFF.md` first — it records what's
 been done, what's next, and the exact per-task workflow this project follows.
 `docs/PROGRESS.md` is the source of truth for status.
 

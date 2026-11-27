@@ -53,7 +53,7 @@ the source of truth for *how we work*.
   anchors. A `BuyAndHold` benchmark strategy was added and is now registered as `buy_and_hold`
   (it requires an explicit `target_frac`, D48). **Task 10 Part 3 (README) is done** and committed.
 - **Web UI ("Tessera Terminal"), built on branch `frontend`, not pushed, not deployed** (spec:
-  `docs/WEB_UI_PROMPT.md`; it lives in `web/`). It runs the real engine in the browser with Pyodide
+  `docs/process/WEB_UI_PROMPT.md`; it lives in `web/`). It runs the real engine in the browser with Pyodide
   314.0.8 and opens on **Compare**, which shows several strategies as *independent runs, not a
   combined portfolio*, with an adjustable in-sample / out-of-sample split (D50), warm-up lengths
   and average gross exposure. The other pages are Run detail (metrics, equity vs benchmark, cost

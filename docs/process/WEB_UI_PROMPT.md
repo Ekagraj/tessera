@@ -13,7 +13,7 @@ not their branding. The UI's differentiator is **provenance**: every number on s
 where it came from, and the engine's three invariants are visible checks backed by real
 computation.
 
-Read first, in order: `CLAUDE.md`, `docs/SESSION_HANDOFF.md`, `docs/ARCHITECTURE.md`,
+Read first, in order: `CLAUDE.md`, `docs/process/SESSION_HANDOFF.md`, `docs/ARCHITECTURE.md`,
 `docs/PROGRESS.md`, `docs/AUDIT_FINDINGS.md`, `docs/decisions.md` (D32–D44).
 
 ## What this task overrides in CLAUDE.md (and what it does not)
